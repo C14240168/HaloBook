@@ -2,22 +2,30 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import net from 'node:net';
 
-test('Booking dua peran, harga historis, penolakan dan benturan jadwal',async t=>{
+async function startTestServer(t){
   const data=await mkdtemp(join(tmpdir(),'halobook-test-'));
   const probe=net.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');
   const port=probe.address().port;await new Promise(r=>probe.close(r));
   const server=spawn(process.execPath,['server.js'],{cwd:new URL('../',import.meta.url),env:{...process.env,HALO_DATA:data,PORT:String(port)},stdio:['ignore','pipe','inherit']});
   t.after(async()=>{const exit=once(server,'exit');server.kill();await exit;await rm(data,{recursive:true,force:true})});
   for await(const chunk of server.stdout){if(chunk.toString().includes('HaloBook siap'))break}
-  async function call(path,body,cookie=''){
-    const res=await fetch('http://127.0.0.1:'+port+'/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Cookie:cookie},body:body?JSON.stringify(body):undefined});
+  const url='http://127.0.0.1:'+port;
+  async function call(path,body,cookie='',portal){
+    const headers={'Content-Type':'application/json',Cookie:cookie};
+    if(portal)headers['X-Halo-Portal']=portal;
+    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined});
     return {status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
   }
+  return {call,url};
+}
+
+test('Booking dua peran, harga historis, penolakan dan benturan jadwal',async t=>{
+  const {call}=await startTestServer(t);
   const base={name:'Mitra',email:'mitra@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Tes',area:'Darmo',address:'Surabaya',lat:null,lon:null};
   const seller=(await call('register',base)).cookie;
   const other=(await call('register',{...base,email:'kedua@test.id'})).cookie;
@@ -49,4 +57,115 @@ test('Booking dua peran, harga historis, penolakan dan benturan jadwal',async t=
   assert.equal(row.subtotal,65000);assert.equal(row.fee,10000);assert.equal(row.status,'Diterima');
   assert.equal(old.reason,decision.reason);assert.equal((await call('orders',null,other)).data.length,0);
   await call('logout',{},customer);assert.equal((await call('orders',null,customer)).status,401);
+});
+
+test('Sesi pembeli dan mitra terpisah dan foto katalog dikelola pemilik',async t=>{
+  const {call,url}=await startTestServer(t);
+  assert.equal((await fetch(url+'/mitra')).status,200);
+  const seller={name:'Mitra',email:'mitra@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Foto',area:'Darmo',address:'Jl. Raya Darmo, Surabaya',lat:-7.29,lon:112.74};
+  const buyer={name:'Pembeli',email:'pembeli@test.id',password:seller.password,role:'customer'};
+  const signup=await call('register',seller,'','seller');
+  assert.equal(signup.status,200);
+  assert.equal((await call('register',{...seller,email:'salah@test.id'},'','customer')).status,403);
+  assert.equal((await call('login',seller,'','customer')).status,403);
+  const sellerLogin=await call('login',seller,signup.cookie,'seller');
+  assert.equal(sellerLogin.status,200);
+  assert.equal((await call('home',null,sellerLogin.cookie,'customer')).data.user,null);
+  const buyerSignup=await call('register',buyer,sellerLogin.cookie,'customer');
+  assert.equal(buyerSignup.status,200);
+  assert.equal((await call('login',buyer,'','seller')).status,403);
+  const cookies=sellerLogin.cookie+'; '+buyerSignup.cookie;
+  assert.equal((await call('home',null,cookies,'seller')).data.user.email,seller.email);
+  assert.equal((await call('home',null,cookies,'customer')).data.user.email,buyer.email);
+  assert.equal((await call('merchant',null,cookies,'customer')).status,403);
+
+  const png=await readFile(new URL('../public/brand/h.png',import.meta.url));
+  const jpg=await readFile(new URL('../public/photos/klasik.jpg',import.meta.url));
+  const photo=png.toString('base64');
+  const svc={name:'Hair Cut',description:'Potong rambut',price:45000,minutes:45};
+  assert.equal((await call('service',{...svc,photo},cookies,'customer')).status,403);
+  assert.equal((await call('service',{...svc,photo},cookies,'seller')).status,200);
+  assert.equal((await call('shop',{...seller,photo},cookies,'seller')).status,200);
+  const shop=(await call('merchant',null,cookies,'seller')).data;
+  const [service]=shop.services;
+  const publicShop=(await call('home')).data.shops.find(row=>row.id===shop.id);
+  assert.equal(publicShop.photo_url,shop.photo_url);
+  assert.equal(publicShop.services[0].photo_url,service.photo_url);
+  for(const photoUrl of [shop.photo_url,service.photo_url]){
+    const image=await fetch(url+photoUrl);
+    assert.equal(image.headers.get('content-type'),'image/png');
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()),png);
+  }
+  const other=(await call('register',{...seller,email:'other@test.id'},'','seller')).cookie;
+  assert.equal((await call('service',{...svc,id:service.id,photo},other,'seller')).status,404);
+  assert.equal((await call('service',{...svc,id:service.id,name:'Nama gagal',photo:'bm8='},cookies,'seller')).status,400);
+  const unchanged=(await call('merchant',null,cookies,'seller')).data.services[0];
+  assert.equal(unchanged.name,svc.name);
+  assert.equal(unchanged.photo_url,service.photo_url);
+
+  const moved={...seller,address:'Alamat baru',lat:-7.324,lon:112.784};
+  assert.equal((await call('shop',moved,cookies,'seller')).status,200);
+  const movedShop=(await call('home',null,cookies,'customer')).data.shops.find(row=>row.id===shop.id);
+  assert.deepEqual([movedShop.address,movedShop.lat,movedShop.lon],[moved.address,moved.lat,moved.lon]);
+  assert.equal(movedShop.photo_url,shop.photo_url);
+  assert.equal((await call('shop',{...moved,lat:null,lon:null,photo:jpg.toString('base64')},cookies,'seller')).status,200);
+  assert.equal((await call('service',{...svc,id:service.id,photo:jpg.toString('base64')},cookies,'seller')).status,200);
+  const refreshed=(await call('merchant',null,cookies,'seller')).data;
+  assert.deepEqual([refreshed.address,refreshed.lat,refreshed.lon],[moved.address,null,null]);
+  assert.notEqual(refreshed.photo_url,shop.photo_url);
+  assert.notEqual(refreshed.services[0].photo_url,service.photo_url);
+  const replacement=await fetch(url+refreshed.services[0].photo_url);
+  assert.equal(replacement.headers.get('content-type'),'image/jpeg');
+  assert.deepEqual(Buffer.from(await replacement.arrayBuffer()),jpg);
+  assert.equal((await call('logout',{},cookies,'customer')).status,200);
+  assert.equal((await call('home',null,cookies,'customer')).data.user,null);
+  assert.equal((await call('home',null,cookies,'seller')).data.user.email,seller.email);
+});
+
+test('Mitra mengatur jam per hari dan booking mengikuti jadwal salon',async t=>{
+  const {call}=await startTestServer(t);
+  const seller={name:'Mitra',email:'jadwal@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Jadwal',area:'Darmo',address:'Surabaya'};
+  const merchant=(await call('register',seller,'','seller')).cookie;
+  const buyer=(await call('register',{name:'Pembeli',email:'booking@test.id',password:seller.password,role:'customer'},'','customer')).cookie;
+  const another=(await call('register',{...seller,email:'salon-lain@test.id'},'','seller')).cookie;
+  const service={name:'Hair Cut',description:'Potong rambut',price:45000,minutes:25};
+  assert.equal((await call('service',service,merchant,'seller')).status,200);
+  const shop=(await call('merchant',null,merchant,'seller')).data;
+  const otherShop=(await call('merchant',null,another,'seller')).data;
+  const date=new Date(Date.now()+2*86400000+7*3600000).toISOString().slice(0,10);
+  const nextDate=new Date(Date.now()+3*86400000+7*3600000).toISOString().slice(0,10);
+  const weekday=new Date(date).getUTCDay(), nextWeekday=new Date(nextDate).getUTCDay();
+  const times=(day,shopId=shop.id,minutes=25)=>call('times',{shop:shopId,date:day,minutes},buyer,'customer');
+  assert.deepEqual(shop.hours[weekday],{opens:540,closes:1260});
+  assert.equal((await times(date)).data[0],'09:00');
+
+  const hours=Array(7).fill(null);
+  hours[weekday]={opens:610,closes:665};
+  hours[nextWeekday]={opens:1410,closes:1440};
+  const invalid=hours.slice();
+  invalid[weekday]={opens:610,closes:600};
+  assert.equal((await call('schedule',{hours:invalid},merchant,'seller')).status,400);
+  assert.equal((await call('schedule',{hours},buyer,'customer')).status,403);
+  assert.equal((await call('schedule',{hours},merchant,'seller')).status,200);
+  assert.deepEqual((await call('merchant',null,merchant,'seller')).data.hours,hours);
+  assert.deepEqual((await call('home')).data.shops.find(s=>s.id===shop.id).hours,hours);
+  assert.equal((await times(date,otherShop.id)).data[0],'09:00');
+  assert.deepEqual((await times(date)).data,['10:10','10:25','10:40']);
+  assert.deepEqual((await times(nextDate,shop.id,30)).data,['23:30']);
+
+  const booking={shop:shop.id,ids:[shop.services[0].id],date,minutes:25,total:55000,key:'custom-hours'};
+  const book=(time,request=booking)=>call('book',{...request,time},buyer,'customer');
+  assert.equal((await book('10:15')).status,409);
+  assert.equal((await book('10:55')).status,409);
+  const placed=await book('10:25');
+  assert.equal(placed.status,200);
+  assert.deepEqual((await times(date)).data,[]);
+
+  hours[weekday]=null;
+  assert.equal((await call('schedule',{hours},merchant,'seller')).status,200);
+  const followingWeek=new Date(Date.parse(date)+7*86400000).toISOString().slice(0,10);
+  assert.deepEqual((await times(followingWeek)).data,[]);
+  assert.equal((await book('10:10',{...booking,date:followingWeek,key:'closed-day'})).status,409);
+  assert.equal((await book('10:25')).data.id,placed.data.id);
+  assert.equal((await call('orders',null,merchant,'seller')).data[0].status,'Menunggu');
 });

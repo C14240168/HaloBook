@@ -5,7 +5,10 @@ import {resolve,extname,sep} from 'node:path';
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto';
 import {promisify} from 'node:util';
 import {all,one,run,atomic,seed} from './db.js';
-const derive=promisify(scrypt), FEE=10000, DAY=86400000;
+const derive=promisify(scrypt), FEE=10000, DAY=86400000, MINUTE=60000;
+const DEFAULT_HOURS={opens:9*60,closes:21*60}, SLOT_MINUTES=15;
+const MAX_PHOTO_BYTES=2*1024*1024;
+const LEGACY_COOKIE='halo_session';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
 const attempts=new Map();
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
@@ -20,25 +23,98 @@ function shopFields(b){
   if(!['Salon','Barbershop'].includes(b.category))fail('Pilih kategori salon.');
   return [str(b.shopName,80),b.category,str(b.area,100),str(b.address,200),...coords(b.lat,b.lon)]
 }
-function sessionKey(req){const value=(req.headers.cookie||'').match(/(?:^|;\s*)halo_session=([a-f0-9]{64})(?:;|$)/)?.[1]||'';return createHash('sha256').update(value).digest('hex')}
-function cookie(req,value,seconds){return 'halo_session='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(process.env.COOKIE_SECURE==='1'?'; Secure':'')}
-function session(req,res,user){
-  const token=randomBytes(32).toString('hex');run('DELETE FROM sessions WHERE token=? OR expires<=?',sessionKey(req),Date.now());
+function sessionKey(req,name){
+  const token=(req.headers.cookie||'').match(new RegExp('(?:^|;\\s*)'+name+'=([a-f0-9]{64})(?:;|$)'))?.[1];
+  return token?createHash('sha256').update(token).digest('hex'):null;
+}
+function cookie(name,value,seconds){return name+'='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(process.env.COOKIE_SECURE==='1'?'; Secure':'')}
+function session(req,res,user,name){
+  const token=randomBytes(32).toString('hex');run('DELETE FROM sessions WHERE token=? OR expires<=?',sessionKey(req,name),Date.now());
   run('INSERT INTO sessions VALUES(?,?,?)',createHash('sha256').update(token).digest('hex'),user.id,Date.now()+7*DAY);
-  res.setHeader('Set-Cookie',cookie(req,token,604800));return user
+  res.setHeader('Set-Cookie',cookie(name,token,604800));return user
 }
-async function body(req){let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>20000)fail('Data terlalu besar.',413);chunks.push(c)}try{const b=JSON.parse(Buffer.concat(chunks));if(b&&typeof b==='object'&&!Array.isArray(b))return b}catch{}fail('Data formulir tidak valid.')}
+async function body(req,limit){
+  let size=0;const chunks=[];
+  for await(const chunk of req.iterator({destroyOnReturn:false})){
+    size+=chunk.length;
+    if(size>limit){req.resume();fail('Data terlalu besar.',413)}
+    chunks.push(chunk);
+  }
+  try{const b=JSON.parse(Buffer.concat(chunks));if(b&&typeof b==='object'&&!Array.isArray(b))return b}catch{}
+  fail('Data formulir tidak valid.');
+}
 const publicUser='SELECT id,name,email,role FROM users';
-function shopList(){
-  const shops=all('SELECT id,name,category,area,address,lat,lon,photo FROM shops');
-  const services=all('SELECT * FROM services WHERE active=1 ORDER BY price,id');
-  return shops.map(s=>({...s,services:services.filter(x=>x.shop===s.id)}));
+function signedInUser(req,name){
+  const token=sessionKey(req,name);
+  return token?one(publicUser+' WHERE id=(SELECT user_id FROM sessions WHERE token=? AND expires>?)',token,Date.now()):null;
 }
-function period(date,time,duration){
-  if(!/^\d{4}-\d\d-\d\d$/.test(date)||!/^\d\d:(00|15|30|45)$/.test(time))fail('Pilih tanggal dan jam.');
-  const start=Date.parse(date+'T'+time+':00+07:00'), end=start+duration*60000;
-  if(!Number.isFinite(start)||new Date(start+7*3600000).toISOString().slice(0,16)!==date+'T'+time||start<=Date.now()||start>Date.now()+90*DAY)fail('Pilih jadwal mendatang dalam 90 hari.');
-  if(time<'09:00'||end>Date.parse(date+'T21:00:00+07:00'))fail('Layanan harus selesai dalam jam operasional 09.00–21.00 WIB.');
+function uploadedPhoto(value){
+  if(value===undefined)return null;
+  if(typeof value!=='string')fail('Foto tidak valid.');
+  const data=Buffer.from(value,'base64');
+  if(data.length>MAX_PHOTO_BYTES)fail('Ukuran foto maksimal 2 MB.',413);
+  if(data.toString('base64')!==value)fail('Foto tidak valid.');
+  if(data.length>3&&data.subarray(0,3).equals(Buffer.from([0xff,0xd8,0xff])))return ['image/jpeg',data];
+  if(data.length>8&&data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return ['image/png',data];
+  if(data.length>16&&data.toString('ascii',0,4)==='RIFF'&&data.toString('ascii',8,12)==='WEBP')return ['image/webp',data];
+  fail('Pilih foto JPG, PNG, atau WebP.');
+}
+function savePhoto(table,id,photo){
+  if(photo)run(`INSERT INTO ${table}(id,mime,data) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET mime=excluded.mime,data=excluded.data,version=version+1`,id,...photo);
+}
+const shopPhotoUrl="(SELECT '/media/shops/' || id || '?v=' || version FROM shop_photos WHERE id=shops.id) AS photo_url";
+const servicePhotoUrl="(SELECT '/media/services/' || id || '?v=' || version FROM service_photos WHERE id=services.id) AS photo_url";
+function dailyHours(row){
+  if(!row)return DEFAULT_HOURS;
+  return row.opens===null?null:{opens:row.opens,closes:row.closes};
+}
+function weeklyHours(rows){
+  return Array.from({length:7},(_,weekday)=>dailyHours(rows.find(row=>row.weekday===weekday)));
+}
+function saveHours(shop,hours){
+  if(!Array.isArray(hours)||hours.length!==7)fail('Isi jadwal untuk tujuh hari.');
+  const validated=hours.map(day=>{
+    if(day===null)return [null,null];
+    const {opens,closes}=day||{};
+    if(!Number.isInteger(opens)||!Number.isInteger(closes)||opens<0||closes<=opens||closes>1440){
+      fail('Jam tutup harus sesudah jam buka pada hari yang sama.');
+    }
+    return [opens,closes];
+  });
+  atomic(()=>{
+    validated.forEach(([opens,closes],weekday)=>{
+      run(`INSERT INTO shop_hours(shop,weekday,opens,closes) VALUES(?,?,?,?)
+        ON CONFLICT(shop,weekday) DO UPDATE SET opens=excluded.opens,closes=excluded.closes`,shop,weekday,opens,closes);
+    });
+  });
+}
+function shopList(){
+  const shops=all(`SELECT id,name,category,area,address,lat,lon,photo,${shopPhotoUrl} FROM shops`);
+  const services=all(`SELECT *,${servicePhotoUrl} FROM services WHERE active=1 ORDER BY price,id`);
+  const hours=all('SELECT shop,weekday,opens,closes FROM shop_hours');
+  return shops.map(s=>({...s,hours:weeklyHours(hours.filter(x=>x.shop===s.id)),services:services.filter(x=>x.shop===s.id)}));
+}
+function calendarDay(date){
+  if(typeof date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(date))return null;
+  const midnight=Date.parse(date+'T00:00:00+07:00');
+  const local=new Date(midnight+7*60*MINUTE);
+  if(!Number.isFinite(midnight)||local.toISOString().slice(0,10)!==date)return null;
+  return {midnight,weekday:local.getUTCDay()};
+}
+function hoursOn(shop,day){
+  return dailyHours(one('SELECT opens,closes FROM shop_hours WHERE shop=? AND weekday=?',shop,day.weekday));
+}
+function withinBookingWindow(start,now){return start>now&&start<=now+90*DAY}
+function period(shop,date,time,duration){
+  const day=calendarDay(date);
+  if(!day||typeof time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))fail('Pilih tanggal dan jam.');
+  const [hour,minute]=time.split(':').map(Number), slot=hour*60+minute;
+  const start=day.midnight+slot*MINUTE, end=start+duration*MINUTE;
+  if(!withinBookingWindow(start,Date.now()))fail('Pilih jadwal mendatang dalam 90 hari.');
+  const hours=hoursOn(shop,day);
+  if(!hours||slot<hours.opens||slot+duration>hours.closes||(slot-hours.opens)%SLOT_MINUTES!==0){
+    fail('Jam ini di luar jadwal salon. Pilih jam yang tersedia.',409);
+  }
   return [start,end];
 }
 function requireRole(u,r){if(!u)fail('Masuk dahulu.',401);if(u.role!==r)fail('Halaman khusus '+(r==='seller'?'mitra salon.':'pelanggan.'),403)}
@@ -48,8 +124,14 @@ async function api(req,res,path){
   if(!post&&req.method!=='GET')fail('Metode tidak didukung.',405);
   if(post&&req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)fail('Asal permintaan ditolak.',403);
   if(post&&!req.headers['content-type']?.startsWith('application/json'))fail('Gunakan JSON.',415);
-  const b=post?await body(req):{};
-  const user=one(publicUser+' WHERE id=(SELECT user_id FROM sessions WHERE token=? AND expires>?)',sessionKey(req),Date.now());
+  const portal=req.headers['x-halo-portal'];
+  if(portal!==undefined&&!['customer','seller'].includes(portal))fail('Halaman akun tidak valid.');
+  const cookieName=portal?LEGACY_COOKIE+'_'+portal:LEGACY_COOKIE;
+  const legacy=portal?signedInUser(req,LEGACY_COOKIE):null;
+  const matchingLegacy=legacy?.role===portal?legacy:null;
+  const user=signedInUser(req,cookieName)||matchingLegacy;
+  const hasPhoto=['/api/shop','/api/service'].includes(path);
+  const b=post?await body(req,20000+(hasPhoto?Math.ceil(MAX_PHOTO_BYTES/3)*4:0)):{};
   if(!post&&path==='/api/home')return {user:user||null,fee:FEE,shops:shopList()};
   if(post&&['/api/register','/api/login'].includes(path)){
     limited(req.socket.remoteAddress);const email=str(b.email,180).toLowerCase(),pw=b.password;
@@ -57,6 +139,7 @@ async function api(req,res,path){
     if(path.endsWith('register')){
       if(pw.length<8)fail('Password minimal 8 karakter.');
       const name=str(b.name,80),role=b.role;if(!['seller','customer'].includes(role))fail('Pilih jenis akun.');
+      if(portal&&role!==portal)fail('Jenis akun tidak sesuai dengan halaman ini.',403);
       const fields=role==='seller'?shopFields(b):null;
       const salt=randomBytes(16).toString('hex'),hash=salt+':'+(await derive(pw,salt,64)).toString('hex');
       const id=atomic(()=>{
@@ -64,36 +147,76 @@ async function api(req,res,path){
         const id=Number(run('INSERT INTO users(name,email,role,hash) VALUES(?,?,?,?)',name,email,role,hash).lastInsertRowid);
         if(fields)run('INSERT INTO shops(owner,name,category,area,address,lat,lon,photo) VALUES(?,?,?,?,?,?,?,?)',id,...fields,role==='seller'&&fields[1]==='Barbershop'?'klasik':'glow');
         return id
-      });return session(req,res,one(publicUser+' WHERE id=?',id))
+      });return session(req,res,one(publicUser+' WHERE id=?',id),cookieName)
     }
     const found=one('SELECT * FROM users WHERE email=?',email),[salt,expected]=(found?.hash||'unused:'+'00'.repeat(64)).split(':');
     const actual=await derive(pw,salt,64);if(!timingSafeEqual(actual,Buffer.from(expected,'hex'))||!found)fail('Email atau password salah.',401);
-    return session(req,res,one(publicUser+' WHERE id=?',found.id))
+    if(portal&&found.role!==portal)fail('Akun ini terdaftar sebagai '+(found.role==='seller'?'mitra salon. Gunakan halaman mitra.':'pembeli. Gunakan halaman pembeli.'),403);
+    return session(req,res,one(publicUser+' WHERE id=?',found.id),cookieName)
   }
-  if(post&&path==='/api/logout'){run('DELETE FROM sessions WHERE token=?',sessionKey(req));res.setHeader('Set-Cookie',cookie(req,'',0));return {}}
+  if(post&&path==='/api/logout'){
+    run('DELETE FROM sessions WHERE token=?',sessionKey(req,cookieName));
+    const cookies=[cookie(cookieName,'',0)];
+    if(matchingLegacy){
+      run('DELETE FROM sessions WHERE token=?',sessionKey(req,LEGACY_COOKIE));
+      cookies.push(cookie(LEGACY_COOKIE,'',0));
+    }
+    res.setHeader('Set-Cookie',cookies);return {};
+  }
   if(!user)fail('Silakan masuk untuk melanjutkan.',401);
   run("UPDATE bookings SET status='Ditolak',reason='Permintaan kedaluwarsa sebelum dikonfirmasi.' WHERE status='Menunggu' AND start<=?",Date.now());
-  const shop=user.role==='seller'?one('SELECT * FROM shops WHERE owner=?',user.id):null;
+  const shop=user.role==='seller'?one(`SELECT *,${shopPhotoUrl} FROM shops WHERE owner=?`,user.id):null;
   if(!post&&path==='/api/orders'){
     return all(`SELECT b.*,s.name AS shop_name,u.name AS customer_name FROM bookings b JOIN shops s ON s.id=b.shop JOIN users u ON u.id=b.customer WHERE ${shop?'b.shop':'b.customer'}=? ORDER BY b.id DESC`,shop?.id||user.id).map(b=>({...b,items:JSON.parse(b.items)}));
   }
-  if(!post&&path==='/api/merchant'){requireRole(user,'seller');return {...shop,services:all('SELECT * FROM services WHERE shop=? ORDER BY active DESC,id',shop.id)}}
-  if(post&&path==='/api/shop'){requireRole(user,'seller');run('UPDATE shops SET name=?,category=?,area=?,address=?,lat=?,lon=? WHERE id=?',...shopFields(b),shop.id);return {}}
+  if(!post&&path==='/api/merchant'){
+    requireRole(user,'seller');
+    const hours=weeklyHours(all('SELECT weekday,opens,closes FROM shop_hours WHERE shop=?',shop.id));
+    return {...shop,hours,services:all(`SELECT *,${servicePhotoUrl} FROM services WHERE shop=? ORDER BY active DESC,id`,shop.id)};
+  }
+  if(post&&path==='/api/schedule'){
+    requireRole(user,'seller');
+    saveHours(shop.id,b.hours);
+    return {};
+  }
+  if(post&&path==='/api/shop'){
+    requireRole(user,'seller');
+    const fields=shopFields(b),photo=uploadedPhoto(b.photo);
+    atomic(()=>{
+      run('UPDATE shops SET name=?,category=?,area=?,address=?,lat=?,lon=? WHERE id=?',...fields,shop.id);
+      savePhoto('shop_photos',shop.id,photo);
+    });
+    return {};
+  }
   if(post&&path==='/api/service'){
     requireRole(user,'seller');const fields=[str(b.name,90),str(b.description,300,false),num(b.price,1,10000000),num(b.minutes,5,720),b.active===false?0:1];
-    if(b.id){if(!run('UPDATE services SET name=?,description=?,price=?,minutes=?,active=? WHERE shop=? AND id=?',...fields,shop.id,b.id).changes)fail('Layanan tidak ditemukan.',404)}
-    else run('INSERT INTO services(name,description,price,minutes,active,shop) VALUES(?,?,?,?,?,?)',...fields,shop.id);
-    return {}
+    const photo=uploadedPhoto(b.photo);
+    atomic(()=>{
+      let id;
+      if(b.id!=null){
+        id=num(b.id,1,1e9);
+        if(!run('UPDATE services SET name=?,description=?,price=?,minutes=?,active=? WHERE shop=? AND id=?',...fields,shop.id,id).changes)fail('Layanan tidak ditemukan.',404);
+      }else{
+        id=run('INSERT INTO services(name,description,price,minutes,active,shop) VALUES(?,?,?,?,?,?)',...fields,shop.id).lastInsertRowid;
+      }
+      savePhoto('service_photos',id,photo);
+    });
+    return {};
   }
   if(post&&path==='/api/times'){
     requireRole(user,'customer');
-    const shopId=num(b.shop,1,1e9), mins=num(b.minutes,1,21600), result=[];
-    for(let i=0;i<48;i++){
-      const time=String(9+Math.floor(i/4)).padStart(2,'0')+':'+['00','15','30','45'][i%4];
-      let interval;
-      try{interval=period(b.date,time,mins)}catch(error){if(error.status===400)continue;throw error}
-      const [start,end]=interval;
-      if(!one("SELECT id FROM bookings WHERE shop=? AND status IN ('Menunggu','Diterima') AND start<? AND end>?",shopId,end,start))result.push(time)
+    const shopId=num(b.shop,1,1e9), mins=num(b.minutes,1,21600), day=calendarDay(b.date);
+    if(!day||!one('SELECT id FROM shops WHERE id=?',shopId))return [];
+    const hours=hoursOn(shopId,day);
+    if(!hours)return [];
+
+    const result=[], now=Date.now();
+    const busy=all("SELECT start,end FROM bookings WHERE shop=? AND status IN ('Menunggu','Diterima') AND start<? AND end>?",
+      shopId,day.midnight+hours.closes*MINUTE,day.midnight+hours.opens*MINUTE);
+    for(let slot=hours.opens;slot+mins<=hours.closes;slot+=SLOT_MINUTES){
+      const start=day.midnight+slot*MINUTE, end=start+mins*MINUTE;
+      if(!withinBookingWindow(start,now)||busy.some(b=>b.start<end&&b.end>start))continue;
+      result.push(String(Math.floor(slot/60)).padStart(2,'0')+':'+String(slot%60).padStart(2,'0'));
     }
     return result
   }
@@ -106,7 +229,7 @@ async function api(req,res,path){
       if(selected.some(x=>!x))fail('Layanan berubah. Muat ulang daftar.',409);
       const sum=selected.reduce((a,x)=>a+x.price,0),mins=selected.reduce((a,x)=>a+x.minutes,0);
       if(b.total!==sum+FEE||mins!==b.minutes)fail('Harga atau durasi berubah. Buka kembali salon untuk melihat penawaran terbaru.',409);
-      const [start,end]=period(b.date,b.time,mins);
+      const [start,end]=period(b.shop,b.date,b.time,mins);
       if(one("SELECT id FROM bookings WHERE shop=? AND status IN ('Menunggu','Diterima') AND start<? AND end>?",b.shop,end,start))fail('Jadwal sudah terisi. Pilih jam lain.',409);
       const id=run('INSERT INTO bookings(customer,shop,start,end,items,subtotal,fee,request_key) VALUES(?,?,?,?,?,?,?,?)',user.id,b.shop,start,end,JSON.stringify(selected),sum,FEE,key).lastInsertRowid;
       return {id:Number(id)}
@@ -129,7 +252,20 @@ http.createServer(async(req,res)=>{
   try{
     const path=new URL(req.url,'http://localhost').pathname;
     if(path.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(await api(req,res,path)));return}
-    const file=resolve(root,'.'+(path==='/'?'/index.html':decodeURIComponent(path)));
+    const media=path.match(/^\/media\/(shops|services)\/(\d{1,15})$/);
+    if(media){
+      if(!['GET','HEAD'].includes(req.method))fail('Metode tidak didukung.',405);
+      const table=media[1]==='shops'?'shop_photos':'service_photos';
+      const photo=one(`SELECT mime,data FROM ${table} WHERE id=?`,Number(media[2]));
+      if(!photo)fail('Foto tidak ditemukan.',404);
+      res.setHeader('Content-Type',photo.mime);
+      res.setHeader('Content-Length',photo.data.length);
+      res.setHeader('Cache-Control','no-store');
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.end(req.method==='HEAD'?undefined:photo.data);return;
+    }
+    const page=['/','/mitra','/mitra/'].includes(path)?'/index.html':decodeURIComponent(path);
+    const file=resolve(root,'.'+page);
     if(!file.startsWith(resolve(root)+sep))fail('Tidak ditemukan.',404);
     const data=await readFile(file).catch(()=>fail('Tidak ditemukan.',404));
     res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.html':'text/html; charset=utf-8','.png':'image/png','.jpg':'image/jpeg'})[extname(file)]||'application/octet-stream');res.end(data)

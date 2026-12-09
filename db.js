@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS shop_hours(
 );
 CREATE TABLE IF NOT EXISTS service_photos(id INTEGER PRIMARY KEY REFERENCES services ON DELETE CASCADE,mime TEXT NOT NULL,data BLOB NOT NULL,version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY,customer INTEGER NOT NULL REFERENCES users,shop INTEGER NOT NULL REFERENCES shops,start INTEGER NOT NULL,end INTEGER NOT NULL,items TEXT NOT NULL,subtotal INTEGER NOT NULL,fee INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'Menunggu',reason TEXT NOT NULL DEFAULT '',request_key TEXT NOT NULL,UNIQUE(customer,request_key));
+CREATE TABLE IF NOT EXISTS reviews(
+  booking INTEGER PRIMARY KEY REFERENCES bookings ON DELETE CASCADE,
+  rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+  comment TEXT NOT NULL,
+  created INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS calendar ON bookings(shop,start,end,status);
 `);
 export const one=(sql,...args)=>db.prepare(sql).get(...args);

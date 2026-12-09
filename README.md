@@ -1,6 +1,6 @@
-# HaloBook · Mitra Salon
+# HaloBook · Reservasi Salon
 
-Portal mitra untuk aplikasi reservasi HaloBook. Portal pelanggan tetap tersedia di beranda; mitra masuk melalui `/mitra`. Keduanya memakai server Node.js dan database SQLite yang sama.
+Aplikasi reservasi HaloBook untuk pembeli di `/` dan mitra salon di `/mitra`. Keduanya memakai server Node.js dan database SQLite yang sama, dengan sesi masuk terpisah.
 
 ## Menjalankan aplikasi
 
@@ -25,14 +25,20 @@ Biarkan terminal berjalan selama aplikasi digunakan. Tekan **Ctrl+C** untuk meng
 ## Fitur portal mitra
 
 - Daftar akun mitra atau masuk dengan email dan password.
-- Memperbarui profil salon, kategori, wilayah, alamat, dan foto salon.
-- Menambah dan mengubah layanan; layanan yang disimpan langsung aktif di katalog pelanggan. Foto layanan JPG, PNG, atau WebP maksimal 2 MB.
+- Memperbarui profil salon, kategori, wilayah, alamat, foto salon, dan pin lokasi di peta.
+- Menambah, mengubah, atau menonaktifkan layanan di katalog. Foto layanan JPG, PNG, atau WebP maksimal 2 MB.
 - Mengatur jam buka dan tutup mingguan atau menandai hari libur.
 - Melihat booking pelanggan, menerima atau menolak dengan alasan, mengusulkan jadwal baru, dan menandai booking diterima sebagai selesai setelah waktu layanan berakhir.
 - Usulan jadwal ulang menunggu persetujuan pelanggan. Selama menunggu, waktu yang diusulkan tetap menahan slot; pelanggan dapat menerima atau menolak usulan dari halaman pesanannya.
 - Membuka portal pelanggan untuk melihat katalog salon.
+- Melihat rating rata-rata dan ulasan terbaru dari pembeli.
 
-Tampilan dashboard mitra menggunakan layout yang sudah ada. Data akun, salon, layanan, jadwal, dan booking sekarang dibaca dan disimpan melalui API bersama.
+## Fitur portal pembeli
+
+- Cari salon atau layanan, gunakan filter wilayah, atau urutkan salon menurut rating, harga mulai, atau jarak jika lokasi perangkat aktif.
+- Lihat foto layanan, jam operasional, ulasan, dan tautan lokasi salon di Google Maps.
+- Ajukan booking dan tanggapi usulan jadwal baru dari mitra lewat **Pesanan saya**.
+- Beri rating 1–5 bintang dengan ulasan opsional setelah mitra menandai booking **Selesai**. Setiap booking dapat diberi satu ulasan. Rating, ulasan, dan nama depan pembeli muncul di halaman salon.
 
 ## Demo lokal
 
@@ -48,7 +54,7 @@ Server menambahkan biaya platform **Rp10.000 sekali per booking**. Harga dan dur
 - `public/mitra.html`, `public/mitra.js`, `public/mitra.css` — dashboard mitra dengan tampilan mobile yang dipertahankan.
 - `public/brand/` — logo HaloBook.
 - `public/photos/` — foto ilustrasi salon.
-- `public/location.js` — pemilih lokasi salon pada portal pelanggan.
+- `public/location.js` — pemilih lokasi di profil dan pendaftaran mitra.
 - `test/booking.test.js` — tes integrasi API menggunakan database sementara.
 
 Jalankan pengujian dengan:
@@ -63,8 +69,7 @@ Tes menggunakan database sementara dan tidak mengubah database lokal.
 
 - Verifikasi email belum diaktifkan.
 - Belum ada pembayaran online atau pencairan dana.
-- API bersama belum menyediakan promo, ulasan/balasan, atau booking manual. Fitur tersebut tidak ditampilkan sebagai data tersinkron di dashboard mitra.
-- Snapshot dari prototype lama tetap tersimpan pada tabel `app_state`, tetapi booking dan layanan lama tidak otomatis dipindahkan ke akun bersama. Buat akun mitra baru atau gunakan akun contoh.
+- Promo, balasan ulasan, dan booking manual belum tersedia.
 - Koordinat dan alamat salon contoh hanya untuk demo. Peta memerlukan koneksi internet.
 - Jangan membagikan folder `data/` karena berisi akun, sesi, dan booking lokal. Untuk backup, hentikan server lalu salin folder itu.
 - Server lokal secara default hanya menerima koneksi dari komputer ini. Untuk hosting, siapkan HTTPS, penyimpanan persisten, dan `COOKIE_SECURE=1`.

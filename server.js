@@ -92,7 +92,16 @@ function shopList(){
   const shops=all(`SELECT id,name,category,area,address,lat,lon,photo,${shopPhotoUrl} FROM shops`);
   const services=all(`SELECT *,${servicePhotoUrl} FROM services WHERE active=1 ORDER BY price,id`);
   const hours=all('SELECT shop,weekday,opens,closes FROM shop_hours');
-  return shops.map(s=>({...s,hours:weeklyHours(hours.filter(x=>x.shop===s.id)),services:services.filter(x=>x.shop===s.id)}));
+  const ratings=new Map(all(`SELECT b.shop,AVG(r.rating) AS rating,COUNT(*) AS review_count
+    FROM reviews r JOIN bookings b ON b.id=r.booking GROUP BY b.shop`).map(({shop,...stats})=>[shop,stats]));
+  return shops.map(s=>({...s,hours:weeklyHours(hours.filter(x=>x.shop===s.id)),services:services.filter(x=>x.shop===s.id),
+    ...(ratings.get(s.id)||{rating:null,review_count:0})}));
+}
+function shopReviews(shop){
+  return all(`SELECT r.rating,r.comment,r.created,u.name AS reviewer FROM reviews r
+    JOIN bookings b ON b.id=r.booking JOIN users u ON u.id=b.customer
+    WHERE b.shop=? ORDER BY r.created DESC,r.booking DESC LIMIT 10`,shop)
+    .map(r=>({...r,reviewer:r.reviewer.split(/\s+/)[0]}));
 }
 function calendarDay(date){
   if(typeof date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(date))return null;
@@ -133,6 +142,12 @@ async function api(req,res,path){
   const hasPhoto=['/api/shop','/api/service'].includes(path);
   const b=post?await body(req,20000+(hasPhoto?Math.ceil(MAX_PHOTO_BYTES/3)*4:0)):{};
   if(!post&&path==='/api/home')return {user:user||null,fee:FEE,shops:shopList()};
+  const reviewPath=!post&&path.match(/^\/api\/shops\/(\d{1,15})\/reviews$/);
+  if(reviewPath){
+    const shop=Number(reviewPath[1]);
+    if(!one('SELECT id FROM shops WHERE id=?',shop))fail('Salon tidak ditemukan.',404);
+    return shopReviews(shop);
+  }
   if(post&&['/api/register','/api/login'].includes(path)){
     limited(req.socket.remoteAddress);const email=str(b.email,180).toLowerCase(),pw=b.password;
     if(!/^\S+@\S+\.\S+$/.test(email)||typeof pw!=='string'||pw.length>128)fail('Periksa email dan password.');
@@ -167,12 +182,29 @@ async function api(req,res,path){
   run("UPDATE bookings SET status='Ditolak',reason=CASE WHEN status='Perlu Konfirmasi' THEN 'Usulan jadwal belum dikonfirmasi sebelum waktu mulai.' ELSE 'Permintaan kedaluwarsa sebelum dikonfirmasi.' END WHERE status IN ('Menunggu','Perlu Konfirmasi') AND start<=?",Date.now());
   const shop=user.role==='seller'?one(`SELECT *,${shopPhotoUrl} FROM shops WHERE owner=?`,user.id):null;
   if(!post&&path==='/api/orders'){
-    return all(`SELECT b.*,s.name AS shop_name,u.name AS customer_name FROM bookings b JOIN shops s ON s.id=b.shop JOIN users u ON u.id=b.customer WHERE ${shop?'b.shop':'b.customer'}=? ORDER BY b.id DESC`,shop?.id||user.id).map(b=>({...b,items:JSON.parse(b.items)}));
+    return all(`SELECT b.*,s.name AS shop_name,u.name AS customer_name,r.rating,r.comment AS review_comment
+      FROM bookings b JOIN shops s ON s.id=b.shop JOIN users u ON u.id=b.customer LEFT JOIN reviews r ON r.booking=b.id
+      WHERE ${shop?'b.shop':'b.customer'}=? ORDER BY b.id DESC`,shop?.id||user.id).map(b=>({...b,items:JSON.parse(b.items)}));
   }
   if(!post&&path==='/api/merchant'){
     requireRole(user,'seller');
     const hours=weeklyHours(all('SELECT weekday,opens,closes FROM shop_hours WHERE shop=?',shop.id));
-    return {...shop,hours,services:all(`SELECT *,${servicePhotoUrl} FROM services WHERE shop=? ORDER BY active DESC,id`,shop.id)};
+    const stats=one(`SELECT AVG(r.rating) AS rating,COUNT(*) AS review_count
+      FROM reviews r JOIN bookings b ON b.id=r.booking WHERE b.shop=?`,shop.id);
+    return {...shop,...stats,hours,reviews:shopReviews(shop.id),services:all(`SELECT *,${servicePhotoUrl} FROM services WHERE shop=? ORDER BY active DESC,id`,shop.id)};
+  }
+  if(post&&path==='/api/review'){
+    requireRole(user,'customer');
+    const id=num(b.id,1,1e12), rating=num(b.rating,1,5), comment=str(b.comment,500,false);
+    return atomic(()=>{
+      const booking=one('SELECT status FROM bookings WHERE id=? AND customer=?',id,user.id);
+      if(!booking)fail('Pesanan tidak ditemukan.',404);
+      if(booking.status!=='Selesai')fail('Ulasan tersedia setelah pesanan selesai.',409);
+      const result=run('INSERT INTO reviews(booking,rating,comment,created) VALUES(?,?,?,?) ON CONFLICT(booking) DO NOTHING',
+        id,rating,comment,Date.now());
+      if(!result.changes)fail('Pesanan ini sudah diberi ulasan.',409);
+      return {};
+    });
   }
   if(post&&path==='/api/schedule'){
     requireRole(user,'seller');

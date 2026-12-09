@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -21,7 +22,7 @@ async function startTestServer(t){
     const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined});
     return {status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
   }
-  return {call,url};
+  return {call,url,data};
 }
 
 test('Booking dua peran, harga historis, penolakan dan benturan jadwal',async t=>{
@@ -219,4 +220,62 @@ test('Usulan jadwal ulang menunggu konfirmasi pelanggan dan menahan slot',async 
   times=(await call('times',{shop:shop.id,date,minutes:30},anotherCustomer,'customer')).data;
   assert.ok(times.includes('12:00'));
   assert.equal((await call('reschedule',{id:second.id,date,time:'12:00'},seller,'seller')).status,200);
+});
+
+test('Rating hanya bisa dibuat pemilik booking selesai dan tampil di kedua portal',async t=>{
+  const {call,data}=await startTestServer(t);
+  const sellerInfo={name:'Mitra',email:'review-seller@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Review',area:'Darmo',address:'Surabaya'};
+  const seller=(await call('register',sellerInfo,'','seller')).cookie;
+  const buyerInfo={name:'Andi Pembeli',email:'review-buyer@test.id',password:sellerInfo.password,role:'customer'};
+  const buyer=(await call('register',buyerInfo,'','customer')).cookie;
+  const other=(await call('register',{...buyerInfo,name:'Citra Pembeli',email:'review-other@test.id'},'','customer')).cookie;
+  assert.equal((await call('service',{name:'Potong Rambut',price:45000,minutes:30},seller,'seller')).status,200);
+  const shop=(await call('merchant',null,seller,'seller')).data;
+  assert.equal(shop.rating,null);
+  assert.equal(shop.review_count,0);
+  assert.deepEqual(shop.reviews,[]);
+  const publicReviews=()=>call('shops/'+shop.id+'/reviews');
+  assert.deepEqual((await publicReviews()).data,[]);
+
+  const date=new Date(Date.now()+2*86400000+7*3600000).toISOString().slice(0,10);
+  const book=async(cookie,time)=>{
+    const result=await call('book',{shop:shop.id,ids:[shop.services[0].id],date,time,minutes:30,total:55000,key:'review-'+time},cookie,'customer');
+    assert.equal(result.status,200);
+    return result.data.id;
+  };
+  const first=await book(buyer,'10:00'), second=await book(other,'11:00');
+  assert.equal((await call('review',{id:first,rating:5})).status,401);
+  assert.equal((await call('review',{id:first,rating:5},seller,'seller')).status,403);
+  assert.equal((await call('review',{id:first,rating:5},other,'customer')).status,404);
+  assert.equal((await call('review',{id:first,rating:5},buyer,'customer')).status,409);
+
+  for(const id of [first,second])assert.equal((await call('status',{id,status:'Diterima'},seller,'seller')).status,200);
+  const database=new DatabaseSync(join(data,'halobook.sqlite'));
+  try{
+    const now=Date.now();
+    database.prepare('UPDATE bookings SET start=?,end=? WHERE id IN (?,?)').run(now-3600000,now-1800000,first,second);
+  }finally{database.close()}
+  for(const id of [first,second])assert.equal((await call('status',{id,status:'Selesai'},seller,'seller')).status,200);
+  assert.equal((await call('review',{id:first,rating:6},buyer,'customer')).status,400);
+  assert.equal((await call('review',{id:first,rating:5,comment:'x'.repeat(501)},buyer,'customer')).status,400);
+  assert.equal((await call('review',{id:first,rating:5,comment:'  Hasilnya rapi.  '},buyer,'customer')).status,200);
+  assert.equal((await call('review',{id:first,rating:2},buyer,'customer')).status,409);
+  assert.equal((await call('review',{id:second,rating:4},other,'customer')).status,200);
+
+  const reviews=(await publicReviews()).data;
+  assert.equal(reviews.length,2);
+  const posted=reviews.find(r=>r.rating===5);
+  assert.equal(posted.comment,'Hasilnya rapi.');
+  assert.equal(posted.reviewer,'Andi');
+  assert.deepEqual(Object.keys(posted).sort(),['comment','created','rating','reviewer']);
+  const shops=(await call('home')).data.shops;
+  assert.equal(shops.find(s=>s.id===shop.id).rating,4.5);
+  assert.ok(shops.filter(s=>s.id!==shop.id).every(s=>s.review_count===0));
+  const merchant=(await call('merchant',null,seller,'seller')).data;
+  assert.equal(merchant.rating,4.5);
+  assert.equal(merchant.review_count,2);
+  assert.deepEqual(merchant.reviews,reviews);
+  const [order]=(await call('orders',null,buyer,'customer')).data;
+  assert.equal(order.rating,5);
+  assert.equal(order.review_comment,'Hasilnya rapi.');
 });

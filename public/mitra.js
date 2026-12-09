@@ -9,11 +9,10 @@ const S={
  profile:{nama:"",email:"",hp:""},kap:2,open:null,rs:null,inc:"Harian",
  sl:{alamat:"Jl. Raya Darmo No. 12, Surabaya",telp:"0812-3456-7890",fas:"AC, WiFi, Parkir, Hair Wash",foto:""},
  promos:[{n:"Diskon Pengguna Baru",d:30,s:"2026-12-31"}],
- reviews:[{who:"Andi Pratama",s:5,t:"Potongan rapi dan pelayanan ramah.",r:""},{who:"Budi Santoso",s:4,t:"Bagus, tapi antre agak lama.",r:"Terima kasih, kami akan perbaiki."},{who:"Citra Lestari",s:5,t:"Hasil coloring sesuai harapan!",r:""}]
+ reviews:[]
 };
 const PORTAL="seller";
-let merchant=null,merchantUser=null;
-function scheduleSave(){}
+let merchant=null,merchantUser=null,locationEditor,disposeLocationPicker;
 async function api(path,data){
  const headers={"X-Halo-Portal":PORTAL};
  const options=data===undefined?{cache:"no-store",headers}:{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(data)};
@@ -43,10 +42,11 @@ async function loadMerchant(user=merchantUser){
   const date=dateJakarta(b.start),status=b.status==="Menunggu"?"Baru":b.status==="Perlu Konfirmasi"?"Menunggu Konfirmasi":b.status;
   return{id:b.id,who:b.customer_name,svc:b.items.map(x=>x.name).join(" + "),items:b.items,jam:timeJakarta(b.start),hari:date===today?"today":date>today?"next":"past",tgl:dateLabel(b.start),st:status,reason:b.reason,start:b.start,end:b.end,subtotal:b.subtotal,fee:b.fee}
  });
- S.kap=1;S.blocks=[];S.promos=[];S.reviews=[];
+ S.kap=1;S.blocks=[];S.promos=[];S.reviews=shop.reviews;
 }
 async function initialize(){
  try{
+  locationEditor??=await import('./location.js');
   const home=await api("home");
   if(!home.user){S.screen="login";render();return}
   if(home.user.role!=="seller"){S.screen="login";render();toast("Akun ini bukan akun mitra salon.");return}
@@ -66,8 +66,9 @@ function view(){
  if(s==="login")return `<div class="logo"><img src="/brand/halobook.png" alt="HaloBook" style="height:64px"><b>HaloBook</b><span class="pill">Mitra</span></div>
   <label>Email</label><input id="le" type="email" autocomplete="username" placeholder="email@contoh.com">
   <label>Password</label><input id="lp" type="password" autocomplete="current-password">
-  <button class="btn" onclick="masuk()">Masuk Mitra</button><button class="btn ghost" onclick="go('register')">Daftar Mitra</button>`;
+  <button class="btn" onclick="masuk()">Masuk Mitra</button><button class="btn ghost" onclick="go('register')">Daftar Mitra</button><a class="buyerLink" href="/">Lihat halaman pembeli</a>`;
  if(s==="register")return `<div class="logo"><img src="/brand/halobook.png" alt="HaloBook" style="height:64px"><b>HaloBook</b><span class="pill">Mitra</span></div>
+  <form id="register-form">
   <label>Nama Pemilik</label><input id="rn" placeholder="Nama pemilik salon">
   <label>Nama Salon</label><input id="rsn" placeholder="Nama salon">
   <label>Kategori</label><select id="rc"><option>Salon</option><option>Barbershop</option></select>
@@ -75,8 +76,9 @@ function view(){
   <label>Alamat lengkap dan kota</label><input id="rad" placeholder="Alamat salon">
   <label>Email</label><input id="re" type="email" autocomplete="username" placeholder="email@contoh.com">
   <label>Password</label><input id="rpw" type="password" autocomplete="new-password" minlength="8">
-  <button class="btn" onclick="daftar()">Daftar Mitra</button><button class="btn ghost" onclick="go('login')">Sudah punya akun? Masuk</button>`;
- if(s==="sched")return `<p class="mu" style="margin:6px 0">Ketik jam buka dan tutup (format 24 jam, mis. 09:30). Matikan saklar untuk hari libur.</p>`+S.days.map((d,i)=>`<div class="card row" style="gap:6px"><b style="width:54px;font-size:13px">${d[0]}</b><input class="tin" value="${d[1]}" ${d[3]?"":"disabled"} inputmode="numeric" maxlength="5" placeholder="10:00" onchange="setJam(${i},1,this.value)" aria-label="Jam buka ${d[0]}"><span class="mu">–</span><input class="tin" value="${d[2]}" ${d[3]?"":"disabled"} inputmode="numeric" maxlength="5" placeholder="20:00" onchange="setJam(${i},2,this.value)" aria-label="Jam tutup ${d[0]}"><button class="sw ${d[3]?"on":""}" onclick="toggleDay(${i})" aria-label="Aktifkan ${d[0]}"></button></div>`).join("")+
+  ${locationEditor.locationPicker()}
+  <button class="btn" type="submit">Daftar Mitra</button><button class="btn ghost" type="button" onclick="go('login')">Sudah punya akun? Masuk</button></form><a class="buyerLink" href="/">Lihat halaman pembeli</a>`;
+ if(s==="sched")return `<p class="mu" style="margin:6px 0">Atur jam buka dan tutup dalam WIB. Matikan saklar untuk hari libur. Jam tutup 00:00 berarti tengah malam.</p>`+S.days.map((d,i)=>`<div class="card row" style="gap:6px"><b style="width:54px;font-size:13px">${d[0]}</b><input class="tin" type="time" value="${E(d[1])}" ${d[3]?"":"disabled"} onchange="setJam(${i},1,this.value)" aria-label="Jam buka ${d[0]}"><span class="mu">–</span><input class="tin" type="time" value="${E(d[2])}" ${d[3]?"":"disabled"} onchange="setJam(${i},2,this.value)" aria-label="Jam tutup ${d[0]}"><button class="sw ${d[3]?"on":""}" onclick="toggleDay(${i})" role="switch" aria-checked="${!!d[3]}" aria-label="Salon buka ${d[0]}"></button></div>`).join("")+
   `<p class="mu">Jadwal ini dipakai untuk ketersediaan booking pelanggan. Slot berjalan per 15 menit; tiap salon menerima satu booking pada waktu yang sama.</p><button class="btn" onclick="saveSchedule()">Simpan</button>`;
  if(s==="slots"){const g=genSlots(S.pv);
   return `<label>Durasi per slot (menit)</label><input id="du" type="number" inputmode="numeric" min="10" max="240" value="${S.dur}" onchange="setDur(this.value)">
@@ -93,12 +95,12 @@ const LOGO="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANgAAADMCAYAAAARZ21gAA
 const E=x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const fd=d=>new Date(d+"T00:00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"});
 const price=n=>(S.services.find(x=>x.n===n)||{p:0}).p,durOf=n=>(S.services.find(x=>x.n===n)||{d:30}).d;
-const tabOf=b=>["Selesai","Ditolak","Dibatalkan"].includes(b.st)?"Selesai":b.hari==="today"?"Hari Ini":"Mendatang";
+const tabOf=b=>b.hari==="past"||["Selesai","Ditolak","Dibatalkan"].includes(b.st)?"Riwayat":b.hari==="today"?"Hari Ini":"Mendatang";
 const OK=["Diterima","Selesai"],G=id=>document.getElementById(id).value.trim();
 function act(b){
  if(["Selesai","Ditolak","Dibatalkan","Menunggu Konfirmasi"].includes(b.st)||b.st==="Diterima"&&b.end>Date.now())return"";
  if(b.st==="Baru"){
-  const form=S.rs===b.id?`<div style="width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><label class="mu">Tanggal baru<input id="rd-${b.id}" type="date" min="${dateJakarta(Date.now())}" value="${dateJakarta(b.start)}"></label><label class="mu">Jam baru<input id="rt-${b.id}" type="time" step="900" value="${timeJakarta(b.start)}"></label><button class="btn sm" onclick="jadwalUlang(${b.id})">Kirim Usulan</button><button class="btn sm ghost" onclick="S.rs=null;render()">Batal</button></div>`:"";
+  const form=S.rs===b.id?`<div style="width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><label class="mu">Tanggal baru<input id="rd-${b.id}" type="date" min="${dateJakarta(Date.now())}" value="${dateJakarta(b.start)}"></label><label class="mu">Jam baru<input id="rt-${b.id}" type="time" value="${timeJakarta(b.start)}"></label><button class="btn sm" onclick="jadwalUlang(${b.id})">Kirim Usulan</button><button class="btn sm ghost" onclick="S.rs=null;render()">Batal</button></div>`:"";
   return `<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" onclick="setSt(${b.id},'Diterima')">Terima</button><button class="btn sm ghost" onclick="S.rs=${S.rs===b.id?"null":b.id};render()">Atur Ulang</button><button class="btn sm ghost" onclick="setSt(${b.id},'Ditolak')">Tolak</button>${form}</div>`
  }
  return `<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" onclick="setSt(${b.id},'Selesai')">Tandai Selesai</button></div>`
@@ -106,25 +108,28 @@ function act(b){
 const V2={
 dash(){const today=S.bookings.filter(b=>b.hari==="today"&&OK.includes(b.st)),inc=today.reduce((a,b)=>a+(b.subtotal||price(b.svc)),0),n=today.length,baru=S.bookings.filter(b=>b.st==="Baru").length;
  const M=(i,t,f,x="")=>`<button class="menu" onclick="${f}"><span>${i} ${t}</span><span>${x}›</span></button>`;
- return `<p class="mu">Selamat datang, ${E(S.profile.nama)}</p><b style="font-size:18px">${E(S.salon)}</b><div class="stats"><div class="stat"><b>📅 ${n}</b><span>Booking Hari Ini</span></div><div class="stat"><b>${rp(inc)}</b><span>Pendapatan Booking</span></div></div>`+M("📋","Booking Masuk","S.tab='Hari Ini';go('bookings')",baru?`<span class="badge">${baru} baru</span> `:"")+M("🕒","Kelola Jadwal","go('sched')")+M("✂️","Kelola Layanan","go('services')")+M("🏪","Profil Salon","go('salon')")},
+  return `<p class="mu">Selamat datang, ${E(S.profile.nama)}</p><b style="font-size:18px">${E(S.salon)}</b><div class="stats"><div class="stat"><b>📅 ${n}</b><span>Booking Hari Ini</span></div><div class="stat"><b>${rp(inc)}</b><span>Pendapatan Booking</span></div></div>`+M("📋","Booking Masuk","S.tab='Hari Ini';go('bookings')",baru?`<span class="badge">${baru} baru</span> `:"")+M("🕒","Kelola Jadwal","go('sched')")+M("✂️","Kelola Layanan","go('services')")+M("🏪","Profil Salon","go('salon')")+M("★","Ulasan & Rating","go('reviews')")+`<a class="menu" href="/">Lihat halaman pembeli <span aria-hidden="true">›</span></a>`},
 bookings(){
  const l=S.bookings.filter(b=>tabOf(b)===S.tab);
- const tabs=`<div class="tabs">${["Hari Ini","Mendatang","Selesai"].map(t=>`<button class="tab ${t===S.tab?"on":""}" onclick="S.tab='${t}';S.open=null;render()">${t}</button>`).join("")}</div>`;
+  const tabs=`<div class="tabs">${["Hari Ini","Mendatang","Riwayat"].map(t=>`<button class="tab ${t===S.tab?"on":""}" onclick="S.tab='${t}';S.open=null;render()">${t}</button>`).join("")}</div>`;
  const list=l.length?l.map(b=>{
   const o=S.open===b.id;
   const detail=o?`<p class="mu" style="margin-top:8px">✂️ ${E(b.svc)} · ${Math.round((b.end-b.start)/60000)} mnt</p><p class="mu">${rp(b.subtotal)} + biaya platform ${rp(b.fee)} = ${rp(b.subtotal+b.fee)}</p><p class="mu">🕒 ${b.jam} · ${b.tgl}</p>`+(b.reason?`<p class="mu">Catatan: ${E(b.reason)}</p>`:"")+act(b):"";
   return `<div class="card"><button class="menu" style="margin:0;border:0;padding:0;background:none" onclick="S.open=${o?"null":b.id};S.rs=null;render()"><span>👤 <b>${E(b.who)}</b></span><span><span class="badge">${b.st}</span> ${o?"▴":"▾"}</span></button>${detail}</div>`
  }).join(""):`<p class="mu" style="text-align:center;margin-top:40px">Belum ada booking.</p>`;
- return tabs+list
+  return `<button class="btn sm ghost" onclick="refreshMerchant(this)">Perbarui</button>`+tabs+list
 },
 walkin(){return `<label>Nama Pelanggan</label><input id="wn" placeholder="Nama pelanggan"><label>Layanan</label><select id="ws">${S.services.map(v=>`<option>${E(v.n)}</option>`).join("")}</select><label>Jam</label><input id="wj" placeholder="mis. 14:30" maxlength="5" inputmode="numeric"><button class="btn" onclick="simpanWalkin()">Simpan Booking</button>`},
 services(){return S.services.map((v,i)=>`<div class="card row"><div><b>${E(v.n)}</b><p class="mu">${rp(v.p)} · ${v.d} mnt · ${v.active===false?"Nonaktif":"Aktif"}</p></div><button class="x" onclick="S.edit=${i};go('edit')" aria-label="Edit">✏️</button></div>`).join("")+`<button class="btn" onclick="S.edit=null;go('edit')">+ Tambah Layanan</button>`},
 edit(){const v=S.edit!==null?S.services[S.edit]:{n:"",p:"",d:30,description:"",active:true};
- return `<label>Nama Layanan</label><input id="en" value="${E(v.n)}" placeholder="cth. Creambath"><label>Deskripsi</label><input id="edesc" value="${E(v.description||"")}" maxlength="300"><label>Foto layanan (JPG, PNG, atau WebP · maks. 2 MB)</label><input id="ephoto" type="file" accept="image/jpeg,image/png,image/webp"><label>Harga</label><input id="ep" type="number" inputmode="numeric" value="${v.p}" placeholder="40000"><label>Durasi (menit)</label><input id="ed" type="number" inputmode="numeric" value="${v.d}" placeholder="30"><button class="btn" onclick="simpanLayanan()">Simpan</button>`},
-salon(){const f=S.sl;return `<div style="margin:8px 0">${f.foto?`<img src="${f.foto}" alt="Foto salon" style="width:100%;max-height:150px;object-fit:cover;border-radius:12px">`:`<div class="card mu" style="padding:28px;text-align:center">🖼️ Belum ada foto</div>`}</div><input type="file" accept="image/jpeg,image/png,image/webp" onchange="fotoSalon(this)" aria-label="Unggah foto salon"><label>Nama Salon</label><input id="sn" value="${E(S.salon)}"><label>Kategori</label><select id="sc"><option ${merchant.category==="Salon"?"selected":""}>Salon</option><option ${merchant.category==="Barbershop"?"selected":""}>Barbershop</option></select><label>Wilayah / Kecamatan</label><input id="sar" value="${E(merchant.area)}"><label>Alamat</label><input id="sa" value="${E(f.alamat)}"><p class="mu" style="margin-top:8px">Jam operasional mengikuti menu Kelola Jadwal. Foto JPG, PNG, atau WebP maksimal 2 MB.</p><button class="btn" onclick="simpanSalon()">Simpan</button>`},
+  return `<label>Nama Layanan</label><input id="en" value="${E(v.n)}" placeholder="cth. Creambath"><label>Deskripsi</label><input id="edesc" value="${E(v.description||"")}" maxlength="300">${v.photo?`<img class="mitraPhoto" src="${E(v.photo)}" alt="Foto layanan saat ini">`:""}<label>Foto layanan (JPG, PNG, atau WebP · maks. 2 MB)</label><input id="ephoto" type="file" accept="image/jpeg,image/png,image/webp"><label>Harga</label><input id="ep" type="number" inputmode="numeric" value="${v.p}" placeholder="40000"><label>Durasi (menit)</label><input id="ed" type="number" inputmode="numeric" value="${v.d}" placeholder="30"><label class="serviceActive"><input id="eactive" type="checkbox" ${v.active?"checked":""}> Tampilkan di katalog pembeli</label><button class="btn" onclick="simpanLayanan()">Simpan</button>`},
+ salon(){return `<form id="salon-form"><img class="mitraPhoto" src="${E(S.sl.foto)}" alt="Foto salon"><label>Foto salon (JPG, PNG, atau WebP · maks. 2 MB)<input id="salon-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Nama Salon<input id="sn" value="${E(S.salon)}" required maxlength="80"></label><label>Kategori<select id="sc"><option ${merchant.category==="Salon"?"selected":""}>Salon</option><option ${merchant.category==="Barbershop"?"selected":""}>Barbershop</option></select></label><label>Wilayah / Kecamatan<input id="sar" value="${E(merchant.area)}" required maxlength="100"></label><label>Alamat<input id="sa" value="${E(S.sl.alamat)}" required maxlength="200"></label>${locationEditor.locationPicker(merchant)}<button class="btn" type="submit">Simpan</button></form><a class="buyerLink" href="/#salon/${merchant.id}">Lihat salon di halaman pembeli</a>`},
 promo(){return S.promos.map((p,i)=>`<div class="card row"><div><b>🏷️ ${E(p.n)}</b><p class="mu">Diskon ${p.d}% · s/d ${fd(p.s)}</p></div><button class="x" onclick="S.promos.splice(${i},1);render()" aria-label="Hapus promo">✕</button></div>`).join("")+`<label>Nama Promo</label><input id="pn" placeholder="cth. Diskon Weekend"><label>Diskon (%)</label><input id="pd" type="number" inputmode="numeric" placeholder="30"><label>Berlaku sampai</label><input id="ps" type="date"><button class="btn" onclick="tambahPromo()">+ Tambah Promo</button>`},
-reviews(){const avg=(S.reviews.reduce((a,r)=>a+r.s,0)/S.reviews.length).toFixed(1);
- return `<div class="stat" style="margin:10px 0"><b>⭐ ${avg}</b><span>${S.reviews.length} ulasan</span></div>`+S.reviews.map((r,i)=>`<div class="card"><div class="row"><b>${E(r.who)}</b><span style="color:var(--o)">${"★".repeat(r.s)+"☆".repeat(5-r.s)}</span></div><p style="font-size:13px;margin-top:6px">${E(r.t)}</p>`+(r.r?`<p class="mu" style="margin-top:8px;border-left:3px solid var(--o);padding-left:8px">Balasan: ${E(r.r)}</p>`:`<div class="row" style="gap:6px;margin-top:8px"><input id="rp${i}" placeholder="Tulis balasan..."><button class="btn sm" style="padding:11px 14px" onclick="balas(${i})">Kirim</button></div>`)+`</div>`).join("")},
+ reviews(){
+  const average=merchant.rating?.toLocaleString("id-ID",{minimumFractionDigits:1,maximumFractionDigits:1});
+  const list=S.reviews.map(r=>`<article class="card"><div class="row"><b>${E(r.reviewer)}</b><span class="mitraStars" role="img" aria-label="${r.rating} dari 5 bintang">${"★".repeat(r.rating)+"☆".repeat(5-r.rating)}</span></div>${r.comment?`<p class="mitraReview">${E(r.comment)}</p>`:""}<small class="mu">${dateLabel(r.created)}</small></article>`).join("");
+  return `<button class="btn sm ghost" onclick="refreshMerchant(this)">Perbarui</button>`+(average?`<div class="stat" style="margin:10px 0"><b>★ ${average}</b><span>${merchant.review_count} ulasan</span></div><h2 class="mu">Ulasan terbaru</h2>${list}`:`<p class="card mu">Belum ada ulasan dari pembeli.</p>`);
+ },
 income(){const h=S.inc==="Harian",td=S.bookings.filter(b=>b.hari==="today"&&OK.includes(b.st)).reduce((a,b)=>a+price(b.svc),0);
  const d=h?[["Kamis",420000],["Jumat",510000],["Sabtu",640000],["Minggu",380000],["Senin",450000],["Selasa",490000],["Hari ini",td]]:[["Minggu 1",2900000],["Minggu 2",3200000],["Minggu 3",3050000],["Minggu ini",3400000]];
  const mx=Math.max(...d.map(x=>x[1]),1),tot=d.reduce((a,x)=>a+x[1],0);
@@ -147,32 +152,52 @@ function simpanWalkin(){const w=G("wn"),j=normJam(G("wj"));if(!w||!j){alert("Isi
  S.bookings.push({id:Date.now(),who:w,svc:G("ws"),jam:j,hari:"today",tgl:"",st:"Diterima"});S.tab="Hari Ini";go("bookings");toast("Booking manual ditambahkan")}
 async function simpanLayanan(){const n=G("en"),p=parseInt(G("ep")),d=parseInt(G("ed"));if(!n||!(p>0)||!(d>=5)){alert("Isi nama, harga, dan durasi (menit) yang valid.");return}
  const existing=S.edit===null?null:S.services[S.edit];
- try{const photo=await photoData("ephoto");await api("service",{id:existing?.id,name:n,description:G("edesc"),price:p,minutes:d,active:true,photo});await loadMerchant();go("services")}
+ try{const photo=await photoData("ephoto");await api("service",{id:existing?.id,name:n,description:G("edesc"),price:p,minutes:d,active:document.getElementById("eactive").checked,photo});await loadMerchant();go("services")}
  catch(error){toast(error.message)}}
 async function photoData(id){const f=document.getElementById(id).files[0];if(!f)return undefined;if(f.size>2*1024*1024)throw new Error("Foto maksimal 2 MB.");return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(new Error("Foto gagal dibaca."));reader.readAsDataURL(f)})}
-function readSalon(){S.salon=G("sn")||S.salon;S.sl.alamat=G("sa");merchant.category=G("sc");merchant.area=G("sar")}
-function fotoSalon(i){const f=i.files[0];if(!f)return;if(f.size>2*1024*1024){toast("Foto maksimal 2 MB");return}readSalon();const r=new FileReader();r.onload=()=>{S.sl.foto=r.result;render()};r.readAsDataURL(f)}
-async function simpanSalon(){readSalon();try{
- const photo=S.sl.foto&&S.sl.foto.startsWith("data:")?S.sl.foto.split(",")[1]:undefined;
- await api("shop",{shopName:S.salon,category:merchant.category,area:merchant.area,address:S.sl.alamat,lat:merchant.lat,lon:merchant.lon,photo});
- await loadMerchant();render();toast("Profil salon tersimpan")
- }catch(error){toast(error.message)}}
+function formCoordinates(form){
+ const {lat,lon}=form.elements;
+ return {lat:lat.value===""?null:lat.valueAsNumber,lon:lon.value===""?null:lon.valueAsNumber};
+}
+async function simpanSalon(event){
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('[type=submit]');
+ const fields={shopName:G("sn"),category:G("sc"),area:G("sar"),address:G("sa"),...formCoordinates(form)};
+ button.disabled=true;
+ try{
+  const photo=await photoData("salon-photo");
+  await api("shop",{...fields,photo});
+  await loadMerchant();render();toast("Profil salon tersimpan");
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false}
+}
+async function refreshMerchant(button){
+ button.disabled=true;
+ try{await loadMerchant();render()}
+ catch(error){toast(error.message)}
+ finally{button.disabled=false}
+}
 function tambahPromo(){const n=G("pn"),d=parseInt(G("pd")),t=G("ps");if(!n||!(d>=1&&d<=90)||!t){alert("Isi nama, diskon 1-90%, dan tanggal berakhir.");return}S.promos.push({n,d,s:t});render()}
-function balas(i){const v=G("rp"+i);if(!v){toast("Tulis balasan dulu");return}S.reviews[i].r=v;render()}
 function render(){
- scheduleSave();
+ disposeLocationPicker?.();disposeLocationPicker=undefined;
  const s=S.screen,nav=!["register","login"].includes(s);
  document.getElementById("app").innerHTML=
  `<div class="top"${s==="dash"?' style="justify-content:flex-start;padding-left:16px"':""}>${back[s]?`<button class="back" onclick="go('${back[s]}')" aria-label="Kembali">‹</button>`:""}${s==="dash"?`<img src="/brand/h.png" alt="" style="height:30px;margin-right:8px"><span style="font-size:20px;font-weight:800">HaloBook</span><span class="pill" style="margin-left:8px">Mitra</span>`:titles[s]||""}</div>
  <div class="main">${view()}</div>
  ${nav?`<div class="nav"><button class="${s!=="profile"?"on":""}" onclick="go('dash')"><i>🏠</i>Dashboard</button><button class="${s==="profile"?"on":""}" onclick="go('profile')"><i>👤</i>Profil</button></div>`:""}
  <div class="toast"></div>`;
+ const form=document.querySelector('#salon-form, #register-form');
+ if(form){
+  disposeLocationPicker=locationEditor.bindLocationPicker(form);
+  form.onsubmit=s==="salon"?simpanSalon:daftar;
+ }
 }
-async function daftar(){
+async function daftar(event){
+ event.preventDefault();
  const name=document.getElementById("rn").value.trim(),shopName=document.getElementById("rsn").value.trim(),email=document.getElementById("re").value.trim(),password=document.getElementById("rpw").value;
  const category=document.getElementById("rc").value,area=document.getElementById("ra").value.trim(),address=document.getElementById("rad").value.trim();
  if(!name||!shopName||!email||password.length<8||!area||!address){alert("Lengkapi semua data. Password minimal 8 karakter.");return}
- try{await api("register",{name,email,password,role:"seller",shopName,category,area,address,lat:null,lon:null});await initialize()}
+ try{await api("register",{name,email,password,role:"seller",shopName,category,area,address,...formCoordinates(event.currentTarget)});await initialize()}
  catch(error){toast(error.message)}
 }
 async function masuk(){
@@ -185,15 +210,20 @@ async function keluar(){
  catch(error){toast(error.message)}
 }
 function normJam(v){const m=/^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(v.trim());return m?m[1].padStart(2,"0")+":"+m[2]:null}
-function setJam(i,k,v){const j=normJam(v);if(!j){toast("Format jam salah, contoh 09:30");render();return}
- const d=S.days[i],b=k===1?j:d[1],t=k===2?j:d[2];
- if(b>=t){toast("Jam tutup harus setelah jam buka");render();return}
- d[k]=j;render();saveSchedule()}
-function toggleDay(i){S.days[i][3]^=1;render();saveSchedule()}
+function setJam(i,k,v){S.days[i][k]=v}
+function toggleDay(i){S.days[i][3]^=1;render()}
 async function saveSchedule(){
  const sundayFirst=[S.days[6],...S.days.slice(0,6)];
- const hours=sundayFirst.map(d=>d[3]?{opens:t2m(d[1]),closes:t2m(d[2])}:null);
- try{await api("schedule",{hours});toast("Jadwal salon disimpan")}
+ try{
+  const hours=sundayFirst.map(([day,opening,closing,active])=>{
+   if(!active)return null;
+   if(!opening||!closing)throw Error("Isi jam buka dan tutup untuk "+day+".");
+   const opens=minutesOf(opening),closes=closing==="00:00"?1440:minutesOf(closing);
+   if(closes<=opens)throw Error("Jam tutup "+day+" harus sesudah jam buka.");
+   return {opens,closes};
+  });
+  await api("schedule",{hours});toast("Jadwal salon disimpan");
+ }
  catch(error){toast(error.message)}
 }
 const t2m=t=>+t.slice(0,2)*60+ +t.slice(3);

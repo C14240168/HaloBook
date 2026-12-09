@@ -29,6 +29,23 @@ function loadLeaflet() {
   return leaflet;
 }
 
+export function locationPicker({lat,lon}={}) {
+  return `<details class="locationPicker" data-location-picker>
+    <summary>Pilih lokasi di peta</summary>
+    <p class="mu mapHelp">Klik peta atau geser pin ke lokasi salon.</p>
+    <div class="locationMap" role="region" aria-label="Peta lokasi salon"></div>
+    <div class="mapActions">
+      <button type="button" class="btn ghost sm" data-locate>Gunakan lokasi saya</button>
+      <button type="button" class="btn ghost sm" data-clear-pin>Gunakan alamat tanpa pin</button>
+    </div>
+    <p class="mu" role="status"></p>
+    <details class="mapCoordinates"><summary>Masukkan koordinat manual</summary>
+      <label>Lintang<input name="lat" type="number" min="-90" max="90" step="any" value="${Number.isFinite(lat)?lat:''}"></label>
+      <label>Bujur<input name="lon" type="number" min="-180" max="180" step="any" value="${Number.isFinite(lon)?lon:''}"></label>
+    </details>
+  </details>`;
+}
+
 export function bindLocationPicker(form) {
   const picker = form.querySelector('[data-location-picker]');
   const container = picker.querySelector('.locationMap');

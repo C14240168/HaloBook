@@ -1,36 +1,70 @@
-# HaloBook · Pelanggan dan Mitra Salon
+# HaloBook · Mitra Salon
 
-Aplikasi reservasi berbasis Node.js 24 dan SQLite. Antarmuka berbahasa Indonesia, memakai logo dan warna HaloBook kelompok. Berjalan lokal di Windows, macOS atau Linux. Email dipakai untuk masuk. Verifikasi melalui email belum diaktifkan.
+Portal mitra untuk aplikasi reservasi HaloBook. Portal pelanggan tetap tersedia di beranda; mitra masuk melalui `/mitra`. Keduanya memakai server Node.js dan database SQLite yang sama.
 
-## Jalankan dari VS Code di Windows
+## Menjalankan aplikasi
 
-1. Ekstrak ZIP. Di VS Code pilih **File → Open Folder** dan pilih folder **HaloBook** yang berisi `package.json`.
-2. Buka **Terminal → New Terminal**, ketik `node -v`. Gunakan Node.js 24.x. Jika memakai nvm-windows, instal dan pilih versi 24 yang tersedia di nvm.
-3. Ketik **`node server.js`**. Tidak perlu npm install, PHP, XAMPP, Firebase, atau membuat tabel secara manual.
-4. Buka **http://localhost:3000**. Biarkan terminal berjalan selama demo. Tekan Ctrl+C untuk berhenti. Live Server VS Code hanya melayani file statis; halaman HaloBook perlu server Node untuk mengakses API.
-5. Pada proses pertama, terminal mencetak email dan password acak untuk tiga mitra contoh. Simpan untuk mengelola salon contoh. Kamu juga bisa langsung daftar sebagai mitra baru.
+1. Buka folder project ini di VS Code.
+2. Pastikan Node.js 24 atau lebih baru tersedia:
 
-## Demo pembeli dan mitra
+   ```powershell
+   node -v
+   ```
 
-- Buka **http://localhost:3000/mitra**, atau pilih **Masuk mitra** dari beranda. Daftar sebagai mitra, lalu isi profil, wilayah, alamat dan, bila ada, titik lokasi. Di **Studio salon → Tambah layanan**, buat Wolf Cut, Rp45.000, 45 menit. Mitra bisa menambahkan atau mengganti foto setiap layanan dan foto profil salon dengan file JPG, PNG, atau WebP hingga 2 MB.
-- Buka **http://localhost:3000/** untuk melihat katalog sebagai pembeli. Dari studio, gunakan **Lihat halaman pembeli** untuk menuju katalog. Sesi pembeli dan mitra terpisah, jadi keduanya bisa dibuka dari browser yang sama. Untuk mengajukan pesanan, daftar sebagai pembeli dengan email berbeda.
-- Di **Edit profil dan lokasi salon → Pilih lokasi di peta**, klik atau geser pin, lalu simpan profil. Peta dimuat melalui internet. Pembeli bisa klik **Maps** di kartu salon atau alamat di halaman detail untuk membuka pin di Google Maps. Pilih **Gunakan alamat tanpa pin** jika ingin Google Maps mencari alamat yang ditulis di profil.
-- Di **Jadwal salon**, tentukan jam buka dan tutup untuk tiap hari atau kosongkan centang **Buka** saat libur. Pengaturan ini berulang setiap minggu. Jam tutup **00:00** berarti tengah malam di akhir hari itu.
-- Pilih layanan, tanggal dan jam yang masih tersedia. Cek total dan klik **Ajukan booking**. Lihat status **Menunggu** di **Pesanan**.
-- Kembali ke jendela mitra. Buka **Pesanan** atau klik **Perbarui**. Tekan **Terima**, atau **Tolak** dan tulis alasan. Klik **Perbarui** di sisi pelanggan untuk melihat hasilnya.
-- Untuk rekomendasi terdekat, izinkan akses lokasi saat menekan **Salon terdekat**. Jarak garis lurus dihitung di browser. Filter wilayah tetap tersedia jika izin lokasi ditolak. Gunakan localhost atau HTTPS untuk lokasi browser. Koordinat dan alamat tiga salon bawaan adalah contoh di Surabaya.
+3. Dari **Terminal → New Terminal**, jalankan:
 
-## Harga dan status
+   ```powershell
+   node server.js
+   ```
 
-Harga layanan ditentukan mitra. Server menambahkan **Rp10.000 sekali per pesanan**. Harga mulai di kartu pelanggan sudah memperhitungkan fee. Pada detail ditampilkan harga dasar per layanan dan biaya terpisah. Wolf Cut Rp45.000 menghasilkan total Rp55.000. Tambahkan Hair Wash Rp20.000 dalam booking yang sama dan totalnya Rp75.000. Pesanan hanya boleh berisi layanan dari satu salon. Harga, nama, dan durasi disalin saat memesan sehingga riwayat tidak berubah ketika mitra mengedit katalog.
+   Tidak perlu `npm install`. Database SQLite dan tabel dibuat otomatis.
+4. Buka [http://localhost:3000](http://localhost:3000) untuk portal pelanggan atau [http://localhost:3000/mitra](http://localhost:3000/mitra) untuk portal mitra.
 
-Satu salon melayani satu booking pada waktu yang sama. Jam awalnya 09.00–21.00 WIB setiap hari dan bisa diatur oleh mitra. Pilihan jam mulai berjarak 15 menit sejak salon buka. Seluruh layanan dalam pesanan harus selesai sebelum atau tepat saat salon tutup. Perubahan jam berlaku untuk booking baru. Pesanan yang sudah dibuat mengikuti jadwal pesanannya. Pesanan menunggu dan diterima menahan jadwal. Slot yang bertumpuk ditolak oleh server. Pelanggan dapat membatalkan selama masih menunggu. Pesanan ditolak atau dibatalkan melepas slot. Permintaan yang belum dijawab saat waktu mulai tiba ditandai ditolak ketika data pesanan diakses. Pesanan diterima bisa ditandai selesai oleh mitra setelah waktu layanan berakhir. Fee adalah komponen harga, belum ada pembayaran online atau pencairan dana.
+Biarkan terminal berjalan selama aplikasi digunakan. Tekan **Ctrl+C** untuk menghentikan server. Jangan membuka file HTML langsung atau menggunakan Live Server; aplikasi memerlukan API Node.js.
 
-## Struktur dan data
+## Fitur portal mitra
 
-- `server.js` — API akun, katalog, pencarian jadwal, booking dan status.
-- `db.js` — skema SQLite dan contoh data awal. `data/halobook.sqlite` dibuat otomatis. Akun, sesi, layanan dan booking tetap ada setelah server dimatikan. Jangan kirim folder data berisi akun asli.
-- `public/` — HTML, CSS, JavaScript, logo asli kelompok, dan foto ilustrasi.
-- `test/booking.test.js` — uji integrasi dengan database sementara. Jalankan `npm test`.
-- Server menggunakan hash password scrypt dengan salt, cookie sesi HttpOnly, pemeriksaan pemilik salon dan pemilik pesanan. Server menghitung harga dan mengecek benturan saat menyimpan transaksi.
-- Untuk backup lokal, hentikan server dahulu lalu salin folder data. Untuk hosting permanen, gunakan penyimpanan persisten, HTTPS dan COOKIE_SECURE=1. Default server hanya bisa diakses dari laptop sendiri. Aplikasi ZIP ini terpisah dari demo publik sebelumnya.
+- Daftar akun mitra atau masuk dengan email dan password.
+- Memperbarui profil salon, kategori, wilayah, alamat, dan foto salon.
+- Menambah dan mengubah layanan; layanan yang disimpan langsung aktif di katalog pelanggan. Foto layanan JPG, PNG, atau WebP maksimal 2 MB.
+- Mengatur jam buka dan tutup mingguan atau menandai hari libur.
+- Melihat booking pelanggan, menerima atau menolak dengan alasan, mengusulkan jadwal baru, dan menandai booking diterima sebagai selesai setelah waktu layanan berakhir.
+- Usulan jadwal ulang menunggu persetujuan pelanggan. Selama menunggu, waktu yang diusulkan tetap menahan slot; pelanggan dapat menerima atau menolak usulan dari halaman pesanannya.
+- Membuka portal pelanggan untuk melihat katalog salon.
+
+Tampilan dashboard mitra menggunakan layout yang sudah ada. Data akun, salon, layanan, jadwal, dan booking sekarang dibaca dan disimpan melalui API bersama.
+
+## Demo lokal
+
+Pada penggunaan pertama, server mencetak email dan password acak untuk akun mitra contoh. Simpan kredensial itu dari terminal, atau daftar sebagai mitra melalui `/mitra`. Untuk uji booking, buka beranda sebagai pelanggan dan daftar dengan email yang berbeda.
+
+Server menambahkan biaya platform **Rp10.000 sekali per booking**. Harga dan durasi layanan disimpan sebagai snapshot pada booking. Booking yang menunggu, menunggu konfirmasi jadwal, atau diterima menahan slot; server memeriksa benturan jadwal saat pelanggan membuat pesanan dan saat mitra mengusulkan waktu baru.
+
+## Struktur
+
+- `server.js` — server HTTP, API pelanggan/mitra, autentikasi sesi, booking, dan penyajian halaman.
+- `db.js` — skema SQLite dan data contoh; database disimpan di `data/halobook.sqlite` secara default.
+- `public/index.html`, `public/app.js`, `public/style.css` — portal pelanggan.
+- `public/mitra.html`, `public/mitra.js`, `public/mitra.css` — dashboard mitra dengan tampilan mobile yang dipertahankan.
+- `public/brand/` — logo HaloBook.
+- `public/photos/` — foto ilustrasi salon.
+- `public/location.js` — pemilih lokasi salon pada portal pelanggan.
+- `test/booking.test.js` — tes integrasi API menggunakan database sementara.
+
+Jalankan pengujian dengan:
+
+```powershell
+node --test test\booking.test.js
+```
+
+Tes menggunakan database sementara dan tidak mengubah database lokal.
+
+## Batasan dan data
+
+- Verifikasi email belum diaktifkan.
+- Belum ada pembayaran online atau pencairan dana.
+- API bersama belum menyediakan promo, ulasan/balasan, atau booking manual. Fitur tersebut tidak ditampilkan sebagai data tersinkron di dashboard mitra.
+- Snapshot dari prototype lama tetap tersimpan pada tabel `app_state`, tetapi booking dan layanan lama tidak otomatis dipindahkan ke akun bersama. Buat akun mitra baru atau gunakan akun contoh.
+- Koordinat dan alamat salon contoh hanya untuk demo. Peta memerlukan koneksi internet.
+- Jangan membagikan folder `data/` karena berisi akun, sesi, dan booking lokal. Untuk backup, hentikan server lalu salin folder itu.
+- Server lokal secara default hanya menerima koneksi dari komputer ini. Untuk hosting, siapkan HTTPS, penyimpanan persisten, dan `COOKIE_SECURE=1`.

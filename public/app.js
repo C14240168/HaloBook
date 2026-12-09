@@ -189,9 +189,25 @@ async function studio(pageId){
 async function orders(pageId){
   const rows=await api('orders');if(pageId!==renderId)return;
   const seller=state.user.role==='seller';
-  app.innerHTML='<div class="row"><h1>'+(seller?'Pesanan masuk':'Pesanan saya')+'</h1><button id="refresh">Perbarui</button></div><label>Status<select id="status"><option>Semua</option>'+['Menunggu','Diterima','Ditolak','Dibatalkan','Selesai'].map(x=>'<option>'+x+'</option>').join('')+'</select></label><div id="orderlist"></div>';
-  function draw(){const status=document.querySelector('#status').value;document.querySelector('#orderlist').innerHTML=rows.filter(b=>status==='Semua'||status===b.status).map(b=>'<article class="box"><div class="row"><small>HB-'+b.id+'</small><span class="tag">'+e(b.status)+'</span></div><h3>'+e(seller?b.customer_name:b.shop_name)+'</h3><p>'+stamp(b.start)+' WIB · '+((b.end-b.start)/60000)+' menit</p>'+b.items.map(x=>'<div class="row"><span>'+e(x.name)+'</span><b>'+rp(x.price)+'</b></div>').join('')+'<div class="line">Biaya platform '+rp(b.fee)+'</div><b>Total pelanggan '+rp(b.subtotal+b.fee)+'</b>'+(seller?'<p>Porsi salon '+rp(b.subtotal)+'</p>':'')+(b.reason?'<p>Alasan: '+e(b.reason)+'</p>':'')+'<div class="actions">'+(b.status==='Menunggu'?(seller?act(b,'Diterima','Terima')+act(b,'Ditolak','Tolak'):act(b,'Dibatalkan','Batalkan')):seller&&b.status==='Diterima'&&b.end<=Date.now()?act(b,'Selesai','Tandai selesai'):'')+'</div></article>').join('')||'<div class="box">Belum ada pesanan untuk status ini.</div>';
-    app.querySelectorAll('[data-next]').forEach(btn=>btn.onclick=async()=>{const status=btn.dataset.next;let reason='';if(status==='Ditolak'){reason=prompt('Alasan penolakan untuk pelanggan:');if(!reason?.trim())return}else if(!confirm('Ubah status pesanan menjadi '+status+'?'))return;btn.disabled=true;try{await api('status',{id:Number(btn.dataset.id),status,reason});notice('Status pesanan diperbarui.');render()}catch(ex){notice(ex.message);btn.disabled=false}})}
+  app.innerHTML='<div class="row"><h1>'+(seller?'Pesanan masuk':'Pesanan saya')+'</h1><button id="refresh">Perbarui</button></div><label>Status<select id="status"><option>Semua</option>'+['Menunggu','Perlu Konfirmasi','Diterima','Ditolak','Dibatalkan','Selesai'].map(x=>'<option>'+x+'</option>').join('')+'</select></label><div id="orderlist"></div>';
+  function draw(){
+    const status=document.querySelector('#status').value;
+    document.querySelector('#orderlist').innerHTML=rows.filter(b=>status==='Semua'||status===b.status).map(b=>{
+      let actions='';
+      if(b.status==='Menunggu')actions=seller?act(b,'Diterima','Terima')+act(b,'Ditolak','Tolak'):act(b,'Dibatalkan','Batalkan');
+      else if(b.status==='Perlu Konfirmasi'&&!seller)actions=act(b,'Diterima','Terima jadwal')+act(b,'Dibatalkan','Tolak usulan jadwal');
+      else if(seller&&b.status==='Diterima'&&b.end<=Date.now())actions=act(b,'Selesai','Tandai selesai');
+      return '<article class="box"><div class="row"><small>HB-'+b.id+'</small><span class="tag">'+e(b.status)+'</span></div><h3>'+e(seller?b.customer_name:b.shop_name)+'</h3><p>'+stamp(b.start)+' WIB · '+((b.end-b.start)/60000)+' menit</p>'+b.items.map(x=>'<div class="row"><span>'+e(x.name)+'</span><b>'+rp(x.price)+'</b></div>').join('')+'<div class="line">Biaya platform '+rp(b.fee)+'</div><b>Total pelanggan '+rp(b.subtotal+b.fee)+'</b>'+(seller?'<p>Porsi salon '+rp(b.subtotal)+'</p>':'')+(b.reason?'<p>Catatan: '+e(b.reason)+'</p>':'')+'<div class="actions">'+actions+'</div></article>'
+    }).join('')||'<div class="box">Belum ada pesanan untuk status ini.</div>';
+    app.querySelectorAll('[data-next]').forEach(btn=>btn.onclick=async()=>{
+      const status=btn.dataset.next;let reason='';
+      if(status==='Ditolak'){reason=prompt('Alasan penolakan untuk pelanggan:');if(!reason?.trim())return}
+      else if(!confirm(btn.textContent+' untuk pesanan HB-'+btn.dataset.id+'?'))return;
+      btn.disabled=true;
+      try{await api('status',{id:Number(btn.dataset.id),status,reason});notice('Status pesanan diperbarui.');render()}
+      catch(ex){notice(ex.message);btn.disabled=false}
+    })
+  }
   function act(b,status,label){return '<button data-id="'+b.id+'" data-next="'+status+'">'+label+'</button>'}
   document.querySelector('#status').onchange=draw;document.querySelector('#refresh').onclick=render;draw()
 }

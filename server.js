@@ -164,7 +164,7 @@ async function api(req,res,path){
     res.setHeader('Set-Cookie',cookies);return {};
   }
   if(!user)fail('Silakan masuk untuk melanjutkan.',401);
-  run("UPDATE bookings SET status='Ditolak',reason='Permintaan kedaluwarsa sebelum dikonfirmasi.' WHERE status='Menunggu' AND start<=?",Date.now());
+  run("UPDATE bookings SET status='Ditolak',reason=CASE WHEN status='Perlu Konfirmasi' THEN 'Usulan jadwal belum dikonfirmasi sebelum waktu mulai.' ELSE 'Permintaan kedaluwarsa sebelum dikonfirmasi.' END WHERE status IN ('Menunggu','Perlu Konfirmasi') AND start<=?",Date.now());
   const shop=user.role==='seller'?one(`SELECT *,${shopPhotoUrl} FROM shops WHERE owner=?`,user.id):null;
   if(!post&&path==='/api/orders'){
     return all(`SELECT b.*,s.name AS shop_name,u.name AS customer_name FROM bookings b JOIN shops s ON s.id=b.shop JOIN users u ON u.id=b.customer WHERE ${shop?'b.shop':'b.customer'}=? ORDER BY b.id DESC`,shop?.id||user.id).map(b=>({...b,items:JSON.parse(b.items)}));
@@ -211,7 +211,7 @@ async function api(req,res,path){
     if(!hours)return [];
 
     const result=[], now=Date.now();
-    const busy=all("SELECT start,end FROM bookings WHERE shop=? AND status IN ('Menunggu','Diterima') AND start<? AND end>?",
+    const busy=all("SELECT start,end FROM bookings WHERE shop=? AND status IN ('Menunggu','Perlu Konfirmasi','Diterima') AND start<? AND end>?",
       shopId,day.midnight+hours.closes*MINUTE,day.midnight+hours.opens*MINUTE);
     for(let slot=hours.opens;slot+mins<=hours.closes;slot+=SLOT_MINUTES){
       const start=day.midnight+slot*MINUTE, end=start+mins*MINUTE;
@@ -230,18 +230,49 @@ async function api(req,res,path){
       const sum=selected.reduce((a,x)=>a+x.price,0),mins=selected.reduce((a,x)=>a+x.minutes,0);
       if(b.total!==sum+FEE||mins!==b.minutes)fail('Harga atau durasi berubah. Buka kembali salon untuk melihat penawaran terbaru.',409);
       const [start,end]=period(b.shop,b.date,b.time,mins);
-      if(one("SELECT id FROM bookings WHERE shop=? AND status IN ('Menunggu','Diterima') AND start<? AND end>?",b.shop,end,start))fail('Jadwal sudah terisi. Pilih jam lain.',409);
+      if(one("SELECT id FROM bookings WHERE shop=? AND status IN ('Menunggu','Perlu Konfirmasi','Diterima') AND start<? AND end>?",b.shop,end,start))fail('Jadwal sudah terisi. Pilih jam lain.',409);
       const id=run('INSERT INTO bookings(customer,shop,start,end,items,subtotal,fee,request_key) VALUES(?,?,?,?,?,?,?,?)',user.id,b.shop,start,end,JSON.stringify(selected),sum,FEE,key).lastInsertRowid;
       return {id:Number(id)}
+    })
+  }
+  if(post&&path==='/api/reschedule'){
+    requireRole(user,'seller');
+    const id=num(b.id,1,1e12);
+    return atomic(()=>{
+      const row=one('SELECT * FROM bookings WHERE id=?',id);
+      if(!row)fail('Pesanan tidak ditemukan.',404);
+      if(row.shop!==shop.id)fail('Akses ditolak.',403);
+      if(row.status!=='Menunggu')fail('Jadwal hanya dapat diubah saat booking masih menunggu.',409);
+      const items=JSON.parse(row.items),minutes=items.reduce((sum,item)=>sum+num(item.minutes,5,720),0);
+      const [start,end]=period(shop.id,b.date,b.time,minutes);
+      if(start===row.start)fail('Pilih jadwal yang berbeda dari waktu awal.',409);
+      if(one("SELECT id FROM bookings WHERE shop=? AND id<>? AND status IN ('Menunggu','Perlu Konfirmasi','Diterima') AND start<? AND end>?",shop.id,id,end,start)){
+        fail('Jadwal sudah terisi. Pilih tanggal atau jam lain.',409);
+      }
+      run("UPDATE bookings SET start=?,end=?,status='Perlu Konfirmasi',reason='Salon mengusulkan perubahan jadwal. Menunggu konfirmasi pelanggan.' WHERE id=?",start,end,id);
+      return {}
     })
   }
   if(post&&path==='/api/status'){
     return atomic(()=>{
       const row=one('SELECT * FROM bookings WHERE id=?',num(b.id,1,1e12));if(!row)fail('Pesanan tidak ditemukan.',404);
       const next=b.status;let reason='';
-      if(next==='Dibatalkan'){requireRole(user,'customer');if(row.customer!==user.id)fail('Akses ditolak.',403)}
-      else{requireRole(user,'seller');if(row.shop!==shop.id)fail('Akses ditolak.',403);if(!['Diterima','Ditolak','Selesai'].includes(next))fail('Status tidak valid.');if(next==='Ditolak')reason=str(b.reason,240)}
-      if(next==='Selesai'?(row.status!=='Diterima'||row.end>Date.now()):row.status!=='Menunggu')fail('Perubahan status tidak tersedia untuk pesanan ini.',409);
+      if(user.role==='customer'){
+        if(row.customer!==user.id)fail('Akses ditolak.',403);
+        if(next==='Dibatalkan'&&['Menunggu','Perlu Konfirmasi'].includes(row.status)){
+          reason=row.status==='Perlu Konfirmasi'?'Pelanggan menolak usulan jadwal baru.':'Pesanan dibatalkan pelanggan.';
+        }else if(next==='Diterima'&&row.status==='Perlu Konfirmasi'){
+          reason='';
+        }else fail('Perubahan status tidak tersedia untuk pesanan ini.',409);
+      }else{
+        requireRole(user,'seller');
+        if(row.shop!==shop.id)fail('Akses ditolak.',403);
+        if(!['Diterima','Ditolak','Selesai'].includes(next))fail('Status tidak valid.');
+        if(next==='Ditolak')reason=str(b.reason,240);
+        if(next==='Selesai'?(row.status!=='Diterima'||row.end>Date.now()):row.status!=='Menunggu'){
+          fail('Perubahan status tidak tersedia untuk pesanan ini.',409);
+        }
+      }
       run('UPDATE bookings SET status=?,reason=? WHERE id=?',next,reason,row.id);return {}
     })
   }
@@ -264,7 +295,7 @@ http.createServer(async(req,res)=>{
       res.setHeader('X-Content-Type-Options','nosniff');
       res.end(req.method==='HEAD'?undefined:photo.data);return;
     }
-    const page=['/','/mitra','/mitra/'].includes(path)?'/index.html':decodeURIComponent(path);
+    const page=path==='/'?'/index.html':path==='/mitra'||path==='/mitra/'?'/mitra.html':decodeURIComponent(path);
     const file=resolve(root,'.'+page);
     if(!file.startsWith(resolve(root)+sep))fail('Tidak ditemukan.',404);
     const data=await readFile(file).catch(()=>fail('Tidak ditemukan.',404));

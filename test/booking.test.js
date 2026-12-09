@@ -169,3 +169,54 @@ test('Mitra mengatur jam per hari dan booking mengikuti jadwal salon',async t=>{
   assert.equal((await book('10:25')).data.id,placed.data.id);
   assert.equal((await call('orders',null,merchant,'seller')).data[0].status,'Menunggu');
 });
+
+test('Portal pelanggan dan dashboard mitra disajikan pada jalur terpisah',async t=>{
+  const {url}=await startTestServer(t);
+  const [buyer,merchant]=await Promise.all([fetch(url+'/'),fetch(url+'/mitra')]);
+  assert.equal(buyer.status,200);
+  assert.equal(merchant.status,200);
+  assert.match(await buyer.text(),/src="\/app\.js"/);
+  const merchantHtml=await merchant.text();
+  assert.match(merchantHtml,/src="\/mitra\.js"/);
+  assert.match(merchantHtml,/href="\/mitra\.css"/);
+});
+
+test('Usulan jadwal ulang menunggu konfirmasi pelanggan dan menahan slot',async t=>{
+  const {call}=await startTestServer(t);
+  const sellerData={name:'Mitra',email:'reschedule@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Jadwal Ulang',area:'Darmo',address:'Surabaya'};
+  const seller=(await call('register',sellerData,'','seller')).cookie;
+  const otherSeller=(await call('register',{...sellerData,email:'reschedule-other@test.id'},'','seller')).cookie;
+  const customer=(await call('register',{name:'Pelanggan',email:'reschedule-customer@test.id',password:sellerData.password,role:'customer'},'','customer')).cookie;
+  const anotherCustomer=(await call('register',{name:'Pelanggan Dua',email:'reschedule-customer-2@test.id',password:sellerData.password,role:'customer'},'','customer')).cookie;
+  assert.equal((await call('service',{name:'Potong Rambut',price:45000,minutes:30},seller,'seller')).status,200);
+  const shop=(await call('merchant',null,seller,'seller')).data;
+  const date=new Date(Date.now()+2*86400000+7*3600000).toISOString().slice(0,10);
+  const book=(cookie,time,key)=>call('book',{shop:shop.id,ids:[shop.services[0].id],date,time,minutes:30,total:55000,key},cookie,'customer');
+  const first=(await book(customer,'09:00','reschedule-first')).data;
+  const second=(await book(anotherCustomer,'10:00','reschedule-second')).data;
+  assert.equal((await call('reschedule',{id:first.id,date,time:'09:00'},seller,'seller')).status,409);
+  assert.equal((await call('reschedule',{id:first.id,date,time:'10:00'},seller,'seller')).status,409);
+  assert.equal((await call('reschedule',{id:first.id,date,time:'22:00'},seller,'seller')).status,409);
+  assert.equal((await call('reschedule',{id:first.id,date,time:'09:30'},otherSeller,'seller')).status,403);
+  assert.equal((await call('reschedule',{id:first.id,date,time:'09:30'},seller,'seller')).status,200);
+  let orders=(await call('orders',null,customer,'customer')).data;
+  assert.equal(orders.find(row=>row.id===first.id).status,'Perlu Konfirmasi');
+  assert.equal(orders.find(row=>row.id===first.id).start,Date.parse(date+'T09:30:00+07:00'));
+  let times=(await call('times',{shop:shop.id,date,minutes:30},anotherCustomer,'customer')).data;
+  assert.ok(!times.includes('09:30'));
+  assert.ok(!times.includes('09:45'));
+  assert.equal((await call('status',{id:first.id,status:'Diterima'},customer,'customer')).status,200);
+  assert.equal((await call('status',{id:first.id,status:'Dibatalkan'},customer,'customer')).status,409);
+  assert.equal((await call('reschedule',{id:first.id,date,time:'11:00'},seller,'seller')).status,409);
+  times=(await call('times',{shop:shop.id,date,minutes:30},anotherCustomer,'customer')).data;
+  assert.ok(!times.includes('09:30'));
+
+  const third=(await book(customer,'11:00','reschedule-third')).data;
+  assert.equal((await call('reschedule',{id:third.id,date,time:'12:00'},seller,'seller')).status,200);
+  assert.equal((await call('status',{id:third.id,status:'Dibatalkan'},customer,'customer')).status,200);
+  orders=(await call('orders',null,customer,'customer')).data;
+  assert.equal(orders.find(row=>row.id===third.id).status,'Dibatalkan');
+  times=(await call('times',{shop:shop.id,date,minutes:30},anotherCustomer,'customer')).data;
+  assert.ok(times.includes('12:00'));
+  assert.equal((await call('reschedule',{id:second.id,date,time:'12:00'},seller,'seller')).status,200);
+});

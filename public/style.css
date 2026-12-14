@@ -15,3 +15,73 @@
 .orderActions,.orderReview{margin-top:12px}
 .orderReview form .err{margin-bottom:8px}
 .orderReview textarea{width:100%;resize:vertical}
+
+.buyerScreen{width:min(100%,560px);margin-inline:auto}
+.buyerHeading{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;gap:8px;margin-bottom:14px}
+.buyerHeading h1{font-size:clamp(20px,5.1vw,28px);text-align:center;margin:0;letter-spacing:-.035em}
+.backLink,.heartButton{display:grid;place-items:center;width:42px;height:42px;border:1px solid #ecded5;border-radius:12px;background:white;color:#8e3306;font:700 25px/1 system-ui;padding:0}
+.heartButton[aria-pressed=true]{color:#bd3d01;background:#fff0e3;border-color:#f4caac}
+.buyerPanel{background:#fff;border:1px solid #ecded5;border-radius:16px;padding:16px;margin:0 0 12px;overflow-wrap:anywhere}
+.buyerPanel h2{font-size:19px}
+.buyerAction{display:block;width:100%;text-align:center;margin:12px 0 0;padding:12px 14px;border-radius:11px}
+.outline{color:#9b3700;border-color:#d99872;background:#fff}
+.salonCover{display:block;width:100%;height:clamp(156px,40vw,240px);object-fit:cover;border-radius:16px;margin-bottom:12px}
+.salonIntro h2{font-size:24px;margin-bottom:5px}
+.salonIntro p{margin-bottom:6px}
+.detailTabs{display:flex;gap:6px;margin:0 0 12px}
+.detailTabs button{flex:1;padding:8px 11px;border-color:#f2d8c4;background:#fff4e8;color:#873505;font-size:14px;white-space:nowrap}
+.detailTabs button[aria-pressed=true]{background:#b94400;border-color:#b94400;color:#fff}
+.searchFilters{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:12px}
+.searchFilters .filters{display:contents}
+.searchFilters label:has(#query){grid-column:1/-1}
+.searchFilters label:has(#sort){grid-column:1/-1;margin:0}
+.searchFilters #near{align-self:end}
+.salonResults,.orderCards{display:grid;gap:10px;margin:10px 0 14px}
+.salonResult{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;background:#fff;border:1px solid #ecded5;border-radius:14px;padding:10px}
+.salonResultLink,.salonSummary{display:flex;align-items:center;gap:10px;min-width:0;color:inherit}
+.salonResult img,.salonSummary img,.orderCard summary img{width:67px;height:63px;object-fit:cover;border-radius:9px;flex:none}
+.salonResult h3{font-size:16px;margin:0}
+.salonResult small,.orderCard small{display:block;line-height:1.5}
+.serviceRow{display:flex;justify-content:space-between;align-items:center;gap:9px;border-bottom:1px solid #f0e7df;padding:9px 0;margin:0}
+.serviceRow:last-child{border-bottom:0}
+.serviceRow>b{white-space:nowrap;font-size:14px}
+.serviceChoice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;cursor:pointer}
+.serviceChoice input{accent-color:#b94400}
+.bookingField{padding:0;border:0;margin:12px 0;min-width:0}
+.bookingField legend{font-weight:700;margin-bottom:5px}
+.timeGrid{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(65px,1fr));gap:8px;max-height:9.5rem;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:3px}
+.timeGrid:empty{padding:0}
+.timeChoice{position:relative;margin:0}
+.timeChoice input{position:absolute;opacity:0}
+.timeChoice span{padding:7px 5px;border:1px solid #debfa9;border-radius:8px;text-align:center;cursor:pointer}
+.timeChoice input:checked+span{color:#fff;background:#b94400;border-color:#b94400}
+.timeChoice input:focus-visible+span{outline:3px solid #d36c27;outline-offset:2px}
+#time-status:not(:empty){margin-top:8px}
+.salonSummary{margin:0 0 14px}
+.bookingFacts{display:grid;gap:8px;margin:0}
+.bookingFacts>div{display:grid;grid-template-columns:minmax(88px,1fr) 2fr;gap:8px}
+.bookingFacts dd{margin:0;text-align:right;font-weight:650}
+.priceSummary{border-top:1px solid #ecded5;margin-top:14px;padding-top:12px}
+.bookingTotal{font-size:17px;font-weight:800}
+.successMark,.profileAvatar{display:grid;place-items:center;margin:16px auto 10px;width:66px;height:66px;border-radius:50%;background:#ffead2;color:#9b3700;font-size:34px;font-weight:750}
+.receiptLead,.profileIdentity{text-align:center}
+.orderToolbar{display:flex;justify-content:space-between;gap:8px;margin:0 0 12px}
+.orderToolbar .detailTabs{margin:0}
+.orderToolbar #refresh{font-size:14px;padding:8px 10px}
+.orderCard{margin:0}
+.orderCard summary{display:flex;align-items:center;gap:10px;list-style:none}
+.orderCard summary::-webkit-details-marker{display:none}
+.orderCard summary>div{flex:1;min-width:0}
+.orderCard summary .tag,.reviewPrompt{display:inline-block;margin-top:5px;font-size:12px}
+.reviewPrompt{color:#9b3700;text-decoration:underline}
+.orderCard[open] summary>span:last-child{transform:rotate(90deg)}
+.orderDetails{margin-top:12px;border-top:1px solid #ecded5}
+.orderDetails .priceSummary{border-top:0}
+.profileMenu a,.profileMenu button{display:flex;width:100%;justify-content:space-between;padding:11px 0;color:inherit;background:none;border:0;border-radius:0;text-align:left;font-weight:650}
+.profileMenu :is(a,button)+:is(a,button){border-top:1px solid #ecded5}
+.profileMenu button{cursor:pointer}
+@media(max-width:540px){
+  .buyer-flow .bar{padding-block:10px;gap:6px}
+  .buyer-flow .bar img{width:88px}
+  .buyer-flow nav a,.buyer-flow nav button{font-size:13px;padding:6px 7px}
+}

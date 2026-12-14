@@ -37,8 +37,9 @@ Biarkan terminal berjalan selama aplikasi digunakan. Tekan **Ctrl+C** untuk meng
 
 - Cari salon atau layanan, gunakan filter wilayah, atau urutkan salon menurut rating, harga mulai, atau jarak jika lokasi perangkat aktif.
 - Lihat foto layanan, jam operasional, ulasan, dan tautan lokasi salon di Google Maps.
-- Ajukan booking dan tanggapi usulan jadwal baru dari mitra lewat **Pesanan saya**.
-- Beri rating 1–5 bintang dengan ulasan opsional setelah mitra menandai booking **Selesai**. Setiap booking dapat diberi satu ulasan. Rating, ulasan, dan nama depan pembeli muncul di halaman salon.
+- Dari detail salon, klik **Booking** untuk memilih layanan, tanggal, dan jam. Periksa rincian dan total di **Konfirmasi booking** sebelum mengirim pesanan ke mitra. Tanggapi usulan jadwal dari **Riwayat booking**.
+- Beri rating 1–5 bintang dengan ulasan opsional saat booking sudah **Diterima** atau **Selesai**. Setiap booking dapat diberi satu ulasan. Rating, jumlah ulasan, dan nama depan pembeli muncul di halaman salon. Salon yang belum menerima ulasan tampil dengan rating dan jumlah ulasan 0.
+- Buka **Profil** dari pencarian atau riwayat booking untuk melihat salon favorit atau mengubah nama tampilan.
 
 ## Demo lokal
 

@@ -141,7 +141,10 @@ async function api(req,res,path){
   const user=signedInUser(req,cookieName)||matchingLegacy;
   const hasPhoto=['/api/shop','/api/service'].includes(path);
   const b=post?await body(req,20000+(hasPhoto?Math.ceil(MAX_PHOTO_BYTES/3)*4:0)):{};
-  if(!post&&path==='/api/home')return {user:user||null,fee:FEE,shops:shopList()};
+  if(!post&&path==='/api/home'){
+    const favorites=user?.role==='customer'?all('SELECT shop FROM favorites WHERE customer=?',user.id).map(row=>row.shop):[];
+    return {user:user||null,fee:FEE,shops:shopList(),favorites};
+  }
   const reviewPath=!post&&path.match(/^\/api\/shops\/(\d{1,15})\/reviews$/);
   if(reviewPath){
     const shop=Number(reviewPath[1]);
@@ -179,6 +182,20 @@ async function api(req,res,path){
     res.setHeader('Set-Cookie',cookies);return {};
   }
   if(!user)fail('Silakan masuk untuk melanjutkan.',401);
+  if(post&&path==='/api/profile'){
+    requireRole(user,'customer');
+    run('UPDATE users SET name=? WHERE id=?',str(b.name,80),user.id);
+    return {};
+  }
+  if(post&&path==='/api/favorite'){
+    requireRole(user,'customer');
+    const shopId=num(b.shop,1,1e9);
+    if(typeof b.active!=='boolean')fail('Pilihan favorit tidak valid.');
+    if(!one('SELECT id FROM shops WHERE id=?',shopId))fail('Salon tidak ditemukan.',404);
+    if(b.active)run('INSERT INTO favorites(customer,shop) VALUES(?,?) ON CONFLICT(customer,shop) DO NOTHING',user.id,shopId);
+    else run('DELETE FROM favorites WHERE customer=? AND shop=?',user.id,shopId);
+    return {};
+  }
   run("UPDATE bookings SET status='Ditolak',reason=CASE WHEN status='Perlu Konfirmasi' THEN 'Usulan jadwal belum dikonfirmasi sebelum waktu mulai.' ELSE 'Permintaan kedaluwarsa sebelum dikonfirmasi.' END WHERE status IN ('Menunggu','Perlu Konfirmasi') AND start<=?",Date.now());
   const shop=user.role==='seller'?one(`SELECT *,${shopPhotoUrl} FROM shops WHERE owner=?`,user.id):null;
   if(!post&&path==='/api/orders'){
@@ -199,7 +216,7 @@ async function api(req,res,path){
     return atomic(()=>{
       const booking=one('SELECT status FROM bookings WHERE id=? AND customer=?',id,user.id);
       if(!booking)fail('Pesanan tidak ditemukan.',404);
-      if(booking.status!=='Selesai')fail('Ulasan tersedia setelah pesanan selesai.',409);
+      if(!['Diterima','Selesai'].includes(booking.status))fail('Ulasan tersedia setelah pesanan diterima.',409);
       const result=run('INSERT INTO reviews(booking,rating,comment,created) VALUES(?,?,?,?) ON CONFLICT(booking) DO NOTHING',
         id,rating,comment,Date.now());
       if(!result.changes)fail('Pesanan ini sudah diberi ulasan.',409);

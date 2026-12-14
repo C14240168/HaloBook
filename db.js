@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS reviews(
   comment TEXT NOT NULL,
   created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS favorites(
+  customer INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  shop INTEGER NOT NULL REFERENCES shops ON DELETE CASCADE,
+  PRIMARY KEY(customer,shop)
+);
 CREATE INDEX IF NOT EXISTS calendar ON bookings(shop,start,end,status);
 `);
 export const one=(sql,...args)=>db.prepare(sql).get(...args);

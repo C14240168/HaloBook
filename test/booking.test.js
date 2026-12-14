@@ -222,7 +222,7 @@ test('Usulan jadwal ulang menunggu konfirmasi pelanggan dan menahan slot',async 
   assert.equal((await call('reschedule',{id:second.id,date,time:'12:00'},seller,'seller')).status,200);
 });
 
-test('Rating hanya bisa dibuat pemilik booking selesai dan tampil di kedua portal',async t=>{
+test('Pemilik bisa memberi rating setelah booking diterima atau selesai',async t=>{
   const {call,data}=await startTestServer(t);
   const sellerInfo={name:'Mitra',email:'review-seller@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Review',area:'Darmo',address:'Surabaya'};
   const seller=(await call('register',sellerInfo,'','seller')).cookie;
@@ -250,16 +250,16 @@ test('Rating hanya bisa dibuat pemilik booking selesai dan tampil di kedua porta
   assert.equal((await call('review',{id:first,rating:5},buyer,'customer')).status,409);
 
   for(const id of [first,second])assert.equal((await call('status',{id,status:'Diterima'},seller,'seller')).status,200);
-  const database=new DatabaseSync(join(data,'halobook.sqlite'));
-  try{
-    const now=Date.now();
-    database.prepare('UPDATE bookings SET start=?,end=? WHERE id IN (?,?)').run(now-3600000,now-1800000,first,second);
-  }finally{database.close()}
-  for(const id of [first,second])assert.equal((await call('status',{id,status:'Selesai'},seller,'seller')).status,200);
   assert.equal((await call('review',{id:first,rating:6},buyer,'customer')).status,400);
   assert.equal((await call('review',{id:first,rating:5,comment:'x'.repeat(501)},buyer,'customer')).status,400);
   assert.equal((await call('review',{id:first,rating:5,comment:'  Hasilnya rapi.  '},buyer,'customer')).status,200);
   assert.equal((await call('review',{id:first,rating:2},buyer,'customer')).status,409);
+  const database=new DatabaseSync(join(data,'halobook.sqlite'));
+  try{
+    const now=Date.now();
+    database.prepare('UPDATE bookings SET start=?,end=? WHERE id=?').run(now-3600000,now-1800000,second);
+  }finally{database.close()}
+  assert.equal((await call('status',{id:second,status:'Selesai'},seller,'seller')).status,200);
   assert.equal((await call('review',{id:second,rating:4},other,'customer')).status,200);
 
   const reviews=(await publicReviews()).data;
@@ -278,4 +278,25 @@ test('Rating hanya bisa dibuat pemilik booking selesai dan tampil di kedua porta
   const [order]=(await call('orders',null,buyer,'customer')).data;
   assert.equal(order.rating,5);
   assert.equal(order.review_comment,'Hasilnya rapi.');
+});
+
+test('Profil dan favorit hanya berubah untuk akun pembeli yang masuk',async t=>{
+  const {call}=await startTestServer(t);
+  const signup={name:'Pembeli',email:'profile@test.id',password:'password-demo',role:'customer'};
+  const buyer=(await call('register',signup,'','customer')).cookie;
+  const other=(await call('register',{...signup,email:'another-profile@test.id'},'','customer')).cookie;
+  const shop=(await call('home')).data.shops[0].id;
+  assert.equal((await call('profile',{name:'Nama Baru'})).status,401);
+  assert.equal((await call('profile',{name:'  Nama Baru  ',email:'changed@test.id'},buyer,'customer')).status,200);
+  const home=async cookie=>(await call('home',null,cookie,'customer')).data;
+  assert.equal((await home(buyer)).user.name,'Nama Baru');
+  assert.equal((await home(buyer)).user.email,signup.email);
+  assert.equal((await home(other)).user.name,signup.name);
+  assert.equal((await call('favorite',{shop,active:true})).status,401);
+  assert.equal((await call('favorite',{shop,active:true},buyer,'customer')).status,200);
+  assert.equal((await call('favorite',{shop,active:true},buyer,'customer')).status,200);
+  assert.deepEqual((await home(buyer)).favorites,[shop]);
+  assert.deepEqual((await home(other)).favorites,[]);
+  assert.equal((await call('favorite',{shop,active:false},buyer,'customer')).status,200);
+  assert.deepEqual((await home(buyer)).favorites,[]);
 });

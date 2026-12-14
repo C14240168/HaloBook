@@ -88,6 +88,9 @@ function go(s){
  if(viewingBookings())refreshBookings();
 }
 function toast(m){const t=document.querySelector(".toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),1600)}
+function phoneInput(phone=""){
+ return `<label>Nomor telepon salon (opsional)<input id="shop-phone" type="tel" inputmode="tel" maxlength="30" value="${E(phone)}" autocomplete="tel" placeholder="08…"><small class="mu">Nomor ini tampil di halaman salon untuk pembeli.</small></label>`;
+}
 const back={bookings:"dash",services:"dash",sched:"dash",edit:"services",slots:"sched",profile:"dash",walkin:"bookings",salon:"dash",promo:"dash",reviews:"dash",income:"dash"};
 function view(){
  const s=S.screen;
@@ -103,6 +106,7 @@ function view(){
   <label>Kategori</label><select id="rc"><option>Salon</option><option>Barbershop</option></select>
   <label>Wilayah / Kecamatan</label><input id="ra" placeholder="Contoh: Darmo">
   <label>Alamat lengkap dan kota</label><input id="rad" placeholder="Alamat salon">
+  ${phoneInput()}
   <label>Email</label><input id="re" type="email" autocomplete="username" placeholder="email@contoh.com">
   <label>Password</label><input id="rpw" type="password" autocomplete="new-password" minlength="8">
   ${locationEditor.locationPicker()}
@@ -153,7 +157,7 @@ walkin(){return `<label>Nama Pelanggan</label><input id="wn" placeholder="Nama p
 services(){return S.services.map((v,i)=>`<div class="card row"><div><b>${E(v.n)}</b><p class="mu">${rp(v.p)} · ${v.d} mnt · ${v.active===false?"Nonaktif":"Aktif"}</p></div><button class="x" onclick="S.edit=${i};go('edit')" aria-label="Edit">✏️</button></div>`).join("")+`<button class="btn" onclick="S.edit=null;go('edit')">+ Tambah Layanan</button>`},
 edit(){const v=S.edit!==null?S.services[S.edit]:{n:"",p:"",d:30,description:"",active:true};
   return `<label>Nama Layanan</label><input id="en" value="${E(v.n)}" placeholder="cth. Creambath"><label>Deskripsi</label><input id="edesc" value="${E(v.description||"")}" maxlength="300">${v.photo?`<img class="mitraPhoto" src="${E(v.photo)}" alt="Foto layanan saat ini">`:""}<label>Foto layanan (JPG, PNG, atau WebP · maks. 2 MB)</label><input id="ephoto" type="file" accept="image/jpeg,image/png,image/webp"><label>Harga</label><input id="ep" type="number" inputmode="numeric" value="${v.p}" placeholder="40000"><label>Durasi (menit)</label><input id="ed" type="number" inputmode="numeric" value="${v.d}" placeholder="30"><label class="serviceActive"><input id="eactive" type="checkbox" ${v.active?"checked":""}> Tampilkan di katalog pembeli</label><button class="btn" onclick="simpanLayanan(this)">Simpan</button>`},
- salon(){return `<form id="salon-form"><img class="mitraPhoto" src="${E(S.sl.foto)}" alt="Foto salon"><label>Foto salon (JPG, PNG, atau WebP · maks. 2 MB)<input id="salon-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Nama Salon<input id="sn" value="${E(S.salon)}" required maxlength="80"></label><label>Kategori<select id="sc"><option ${merchant.category==="Salon"?"selected":""}>Salon</option><option ${merchant.category==="Barbershop"?"selected":""}>Barbershop</option></select></label><label>Wilayah / Kecamatan<input id="sar" value="${E(merchant.area)}" required maxlength="100"></label><label>Alamat<input id="sa" value="${E(S.sl.alamat)}" required maxlength="200"></label>${locationEditor.locationPicker(merchant)}<button class="btn" type="submit">Simpan</button></form><a class="buyerLink" href="/#salon/${merchant.id}">Lihat salon di halaman pembeli</a>`},
+ salon(){return `<form id="salon-form"><img class="mitraPhoto" src="${E(S.sl.foto)}" alt="Foto salon"><label>Foto salon (JPG, PNG, atau WebP · maks. 2 MB)<input id="salon-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Nama Salon<input id="sn" value="${E(S.salon)}" required maxlength="80"></label><label>Kategori<select id="sc"><option ${merchant.category==="Salon"?"selected":""}>Salon</option><option ${merchant.category==="Barbershop"?"selected":""}>Barbershop</option></select></label><label>Wilayah / Kecamatan<input id="sar" value="${E(merchant.area)}" required maxlength="100"></label><label>Alamat<input id="sa" value="${E(S.sl.alamat)}" required maxlength="200"></label>${phoneInput(merchant.phone??"")}${locationEditor.locationPicker(merchant)}<button class="btn" type="submit">Simpan</button></form><a class="buyerLink" href="/#salon/${merchant.id}">Lihat salon di halaman pembeli</a>`},
 promo(){return S.promos.map((p,i)=>`<div class="card row"><div><b>🏷️ ${E(p.n)}</b><p class="mu">Diskon ${p.d}% · s/d ${fd(p.s)}</p></div><button class="x" onclick="S.promos.splice(${i},1);render()" aria-label="Hapus promo">✕</button></div>`).join("")+`<label>Nama Promo</label><input id="pn" placeholder="cth. Diskon Weekend"><label>Diskon (%)</label><input id="pd" type="number" inputmode="numeric" placeholder="30"><label>Berlaku sampai</label><input id="ps" type="date"><button class="btn" onclick="tambahPromo()">+ Tambah Promo</button>`},
  reviews(){
   const average=merchant.rating?.toLocaleString("id-ID",{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -223,7 +227,7 @@ function formCoordinates(form){
 async function simpanSalon(event){
  event.preventDefault();
  const form=event.currentTarget,button=form.querySelector('[type=submit]');
- const fields={shopName:G("sn"),category:G("sc"),area:G("sar"),address:G("sa"),...formCoordinates(form)};
+ const fields={shopName:G("sn"),category:G("sc"),area:G("sar"),address:G("sa"),phone:G("shop-phone"),...formCoordinates(form)};
  button.disabled=true;
  try{
   const photo=await photoData("salon-photo");
@@ -260,7 +264,7 @@ async function daftar(event){
  const name=document.getElementById("rn").value.trim(),shopName=document.getElementById("rsn").value.trim(),email=document.getElementById("re").value.trim(),password=document.getElementById("rpw").value;
  const category=document.getElementById("rc").value,area=document.getElementById("ra").value.trim(),address=document.getElementById("rad").value.trim();
  if(!name||!shopName||!email||password.length<8||!area||!address){alert("Lengkapi semua data. Password minimal 8 karakter.");return}
- try{await api("register",{name,email,password,role:"seller",shopName,category,area,address,...formCoordinates(event.currentTarget)});await initialize()}
+ try{await api("register",{name,email,password,role:"seller",shopName,category,area,address,phone:G("shop-phone"),...formCoordinates(event.currentTarget)});await initialize()}
  catch(error){toast(error.message)}
 }
 async function masuk(){

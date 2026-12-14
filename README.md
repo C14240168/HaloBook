@@ -24,8 +24,8 @@ Biarkan terminal berjalan selama aplikasi digunakan. Tekan **Ctrl+C** untuk meng
 
 ## Fitur portal mitra
 
-- Daftar akun mitra atau masuk dengan email dan password.
-- Memperbarui profil salon, kategori, wilayah, alamat, foto salon, dan pin lokasi di peta.
+- Daftar akun mitra dengan email dan password. Nomor telepon salon bisa diisi saat mendaftar atau lewat profil salon.
+- Memperbarui profil salon, kategori, wilayah, alamat, nomor telepon, foto salon, dan pin lokasi di peta.
 - Menambah, mengubah, atau menonaktifkan layanan di katalog. Foto layanan JPG, PNG, atau WebP maksimal 2 MB.
 - Mengatur jam buka dan tutup mingguan atau menandai hari libur.
 - Melihat booking pelanggan, menerima atau menolak dengan alasan, mengusulkan jadwal baru, dan menandai booking diterima sebagai selesai setelah waktu layanan berakhir.

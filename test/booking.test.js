@@ -63,9 +63,14 @@ test('Booking dua peran, harga historis, penolakan dan benturan jadwal',async t=
 test('Sesi pembeli dan mitra terpisah dan foto katalog dikelola pemilik',async t=>{
   const {call,url}=await startTestServer(t);
   assert.equal((await fetch(url+'/mitra')).status,200);
+  const demoPhones=(await call('home')).data.shops.map(shop=>shop.phone);
+  assert.equal(new Set(demoPhones).size,3);
+  for(const phone of demoPhones)assert.match(phone,/^08xx-xxxx-\d{4}$/);
   const seller={name:'Mitra',email:'mitra@test.id',password:'password-demo',role:'seller',category:'Salon',shopName:'Studio Foto',area:'Darmo',address:'Jl. Raya Darmo, Surabaya',lat:-7.29,lon:112.74};
   const buyer={name:'Pembeli',email:'pembeli@test.id',password:seller.password,role:'customer'};
-  const signup=await call('register',seller,'','seller');
+  const initialPhone='031-0000-1234';
+  assert.equal((await call('register',{...seller,phone:'abc'},'','seller')).status,400);
+  const signup=await call('register',{...seller,phone:initialPhone},'','seller');
   assert.equal(signup.status,200);
   assert.equal((await call('register',{...seller,email:'salah@test.id'},'','customer')).status,403);
   assert.equal((await call('login',seller,'','customer')).status,403);
@@ -90,6 +95,8 @@ test('Sesi pembeli dan mitra terpisah dan foto katalog dikelola pemilik',async t
   const shop=(await call('merchant',null,cookies,'seller')).data;
   const [service]=shop.services;
   const publicShop=(await call('home')).data.shops.find(row=>row.id===shop.id);
+  assert.equal(shop.phone,initialPhone);
+  assert.equal(publicShop.phone,initialPhone);
   assert.equal(publicShop.photo_url,shop.photo_url);
   assert.equal(publicShop.services[0].photo_url,service.photo_url);
   for(const photoUrl of [shop.photo_url,service.photo_url]){
@@ -104,11 +111,16 @@ test('Sesi pembeli dan mitra terpisah dan foto katalog dikelola pemilik',async t
   assert.equal(unchanged.name,svc.name);
   assert.equal(unchanged.photo_url,service.photo_url);
 
+  const phone='+62 812-0000-0000';
   const moved={...seller,address:'Alamat baru',lat:-7.324,lon:112.784};
+  assert.equal((await call('shop',{...moved,phone},cookies,'customer')).status,403);
+  assert.equal((await call('shop',{...moved,phone:'08xx-xxxx-0000'},cookies,'seller')).status,400);
+  assert.equal((await call('shop',{...moved,phone},cookies,'seller')).status,200);
   assert.equal((await call('shop',moved,cookies,'seller')).status,200);
   const movedShop=(await call('home',null,cookies,'customer')).data.shops.find(row=>row.id===shop.id);
   assert.deepEqual([movedShop.address,movedShop.lat,movedShop.lon],[moved.address,moved.lat,moved.lon]);
   assert.equal(movedShop.photo_url,shop.photo_url);
+  assert.equal(movedShop.phone,phone);
   assert.equal((await call('shop',{...moved,lat:null,lon:null,photo:jpg.toString('base64')},cookies,'seller')).status,200);
   assert.equal((await call('service',{...svc,id:service.id,photo:jpg.toString('base64')},cookies,'seller')).status,200);
   const refreshed=(await call('merchant',null,cookies,'seller')).data;
@@ -118,6 +130,8 @@ test('Sesi pembeli dan mitra terpisah dan foto katalog dikelola pemilik',async t
   const replacement=await fetch(url+refreshed.services[0].photo_url);
   assert.equal(replacement.headers.get('content-type'),'image/jpeg');
   assert.deepEqual(Buffer.from(await replacement.arrayBuffer()),jpg);
+  assert.equal((await call('shop',{...moved,phone:''},cookies,'seller')).status,200);
+  assert.equal((await call('merchant',null,cookies,'seller')).data.phone,'');
   assert.equal((await call('logout',{},cookies,'customer')).status,200);
   assert.equal((await call('home',null,cookies,'customer')).data.user,null);
   assert.equal((await call('home',null,cookies,'seller')).data.user.email,seller.email);

@@ -23,6 +23,14 @@ function shopFields(b){
   if(!['Salon','Barbershop'].includes(b.category))fail('Pilih kategori salon.');
   return [str(b.shopName,80),b.category,str(b.area,100),str(b.address,200),...coords(b.lat,b.lon)]
 }
+function shopPhone(value){
+  if(typeof value!=='string')fail('Nomor telepon salon tidak valid.');
+  const phone=str(value,30,false), digits=phone.replace(/\D/g,'');
+  if(phone&&(!/^\+?[0-9][0-9 ()-]*$/.test(phone)||digits.length<7||digits.length>15)){
+    fail('Isi nomor telepon salon dengan 7–15 digit.');
+  }
+  return phone;
+}
 function sessionKey(req,name){
   const token=(req.headers.cookie||'').match(new RegExp('(?:^|;\\s*)'+name+'=([a-f0-9]{64})(?:;|$)'))?.[1];
   return token?createHash('sha256').update(token).digest('hex'):null;
@@ -89,7 +97,7 @@ function saveHours(shop,hours){
   });
 }
 function shopList(){
-  const shops=all(`SELECT id,name,category,area,address,lat,lon,photo,${shopPhotoUrl} FROM shops`);
+  const shops=all(`SELECT id,name,category,area,address,lat,lon,photo,phone,${shopPhotoUrl} FROM shops`);
   const services=all(`SELECT *,${servicePhotoUrl} FROM services WHERE active=1 ORDER BY price,id`);
   const hours=all('SELECT shop,weekday,opens,closes FROM shop_hours');
   const ratings=new Map(all(`SELECT b.shop,AVG(r.rating) AS rating,COUNT(*) AS review_count
@@ -159,11 +167,12 @@ async function api(req,res,path){
       const name=str(b.name,80),role=b.role;if(!['seller','customer'].includes(role))fail('Pilih jenis akun.');
       if(portal&&role!==portal)fail('Jenis akun tidak sesuai dengan halaman ini.',403);
       const fields=role==='seller'?shopFields(b):null;
+      const phone=fields&&b.phone!==undefined?shopPhone(b.phone):'';
       const salt=randomBytes(16).toString('hex'),hash=salt+':'+(await derive(pw,salt,64)).toString('hex');
       const id=atomic(()=>{
         if(one('SELECT id FROM users WHERE email=?',email))fail('Email sudah terdaftar.',409);
         const id=Number(run('INSERT INTO users(name,email,role,hash) VALUES(?,?,?,?)',name,email,role,hash).lastInsertRowid);
-        if(fields)run('INSERT INTO shops(owner,name,category,area,address,lat,lon,photo) VALUES(?,?,?,?,?,?,?,?)',id,...fields,role==='seller'&&fields[1]==='Barbershop'?'klasik':'glow');
+        if(fields)run('INSERT INTO shops(owner,name,category,area,address,lat,lon,photo,phone) VALUES(?,?,?,?,?,?,?,?,?)',id,...fields,fields[1]==='Barbershop'?'klasik':'glow',phone);
         return id
       });return session(req,res,one(publicUser+' WHERE id=?',id),cookieName)
     }
@@ -231,8 +240,9 @@ async function api(req,res,path){
   if(post&&path==='/api/shop'){
     requireRole(user,'seller');
     const fields=shopFields(b),photo=uploadedPhoto(b.photo);
+    const phone=b.phone===undefined||b.phone===shop.phone?null:shopPhone(b.phone);
     atomic(()=>{
-      run('UPDATE shops SET name=?,category=?,area=?,address=?,lat=?,lon=? WHERE id=?',...fields,shop.id);
+      run('UPDATE shops SET name=?,category=?,area=?,address=?,lat=?,lon=?,phone=COALESCE(?,phone) WHERE id=?',...fields,phone,shop.id);
       savePhoto('shop_photos',shop.id,photo);
     });
     return {};

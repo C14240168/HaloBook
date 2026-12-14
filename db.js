@@ -11,7 +11,7 @@ PRAGMA journal_mode=WAL;
 PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN('customer','seller')));
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users,expires INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY,owner INTEGER UNIQUE REFERENCES users,name TEXT NOT NULL,category TEXT NOT NULL,area TEXT NOT NULL,address TEXT NOT NULL,lat REAL,lon REAL,photo TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY,owner INTEGER UNIQUE REFERENCES users,name TEXT NOT NULL,category TEXT NOT NULL,area TEXT NOT NULL,address TEXT NOT NULL,lat REAL,lon REAL,photo TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY,shop INTEGER NOT NULL REFERENCES shops,name TEXT NOT NULL,description TEXT NOT NULL,price INTEGER NOT NULL,minutes INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS shop_photos(id INTEGER PRIMARY KEY REFERENCES shops ON DELETE CASCADE,mime TEXT NOT NULL,data BLOB NOT NULL,version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS shop_hours(
@@ -46,6 +46,14 @@ export function atomic(fn){
   try{const result=fn();db.exec('COMMIT');return result}
   catch(error){db.exec('ROLLBACK');throw error}
 }
+const demoPhones={elite:'08xx-xxxx-2714',glow:'08xx-xxxx-5392',klasik:'08xx-xxxx-8063'};
+atomic(()=>{
+  if(one("SELECT 1 FROM pragma_table_info('shops') WHERE name='phone'"))return;
+  db.exec("ALTER TABLE shops ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+  for(const [account,phone] of Object.entries(demoPhones)){
+    run('UPDATE shops SET phone=? WHERE owner=(SELECT id FROM users WHERE email=?)',phone,account+'@example.test');
+  }
+});
 export function seed(){
   if(one('SELECT id FROM shops LIMIT 1'))return;
   const examples=[
@@ -60,7 +68,7 @@ export function seed(){
       const email=photo+'@example.test';
       const owner=run('INSERT INTO users(name,email,hash,role) VALUES(?,?,?,?)','Mitra '+name,email,salt+':'+scryptSync(pass,salt,64).toString('hex'),'seller').lastInsertRowid;
       credentials.push(email+' / '+pass);
-      const shop=run('INSERT INTO shops(owner,name,category,area,address,lat,lon,photo) VALUES(?,?,?,?,?,?,?,?)',Number(owner),name,cat,area,addr,lat,lon,photo).lastInsertRowid;
+      const shop=run('INSERT INTO shops(owner,name,category,area,address,lat,lon,photo,phone) VALUES(?,?,?,?,?,?,?,?,?)',Number(owner),name,cat,area,addr,lat,lon,photo,demoPhones[photo]).lastInsertRowid;
       for(const svc of services)run('INSERT INTO services(shop,name,description,price,minutes) VALUES(?,?,?,?,?)',Number(shop),...svc)
     }
   });

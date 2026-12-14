@@ -51,6 +51,12 @@ function mapsLink(s,text='Buka di Google Maps'){
   url.search=new URLSearchParams({api:'1',query});
   return '<a href="'+e(url)+'" target="_blank" rel="noopener noreferrer">'+e(text)+'</a>';
 }
+function salonPhone(s){
+  if(!s.phone)return '';
+  if(s.phone.includes('x'))return '<p class="muted">Telepon contoh '+e(s.phone)+'</p>';
+  const number=s.phone.replace(/[^\d+]/g,'');
+  return '<p><a href="tel:'+e(number)+'" aria-label="Telepon '+e(s.name)+'">'+e(s.phone)+'</a></p>';
+}
 function distance(s){
   if(!position||s.lat==null||s.lon==null)return Infinity;
   const rad=n=>n*Math.PI/180,[lat,lon]=position;
@@ -59,8 +65,15 @@ function distance(s){
 }
 function startingPrice(s){return s.services.length?Math.min(...s.services.map(x=>x.price))+state.fee:Infinity}
 function compareShops(a,b){
-  if(search.sort==='rating')return (b.rating??0)-(a.rating??0)||b.review_count-a.review_count||a.id-b.id;
-  if(search.sort==='price')return startingPrice(a)-startingPrice(b)||a.id-b.id;
+  if(search.sort==='rating'||search.sort==='rating-low'){
+    const difference=(a.rating??0)-(b.rating??0);
+    return (search.sort==='rating-low'?difference:-difference)||b.review_count-a.review_count||a.id-b.id;
+  }
+  if(search.sort==='price'||search.sort==='price-high'){
+    const aPrice=startingPrice(a), bPrice=startingPrice(b);
+    const descending=search.sort==='price-high'&&Number.isFinite(aPrice)&&Number.isFinite(bPrice);
+    return (descending?bPrice-aPrice:aPrice-bPrice)||a.id-b.id;
+  }
   return (position?distance(a)-distance(b):0)||a.id-b.id;
 }
 function shopCard(s){
@@ -99,7 +112,7 @@ function catalogFilters(){
   return '<div class="filters"><label>Cari salon atau layanan<input id="query" type="search" placeholder="Wolf cut, barbershop, Darmo…" value="'+e(search.text)+'"></label><label>Wilayah<select id="area"><option value="">Semua wilayah</option>'+areas.map(a=>'<option '+(a===search.area?'selected':'')+'>'+e(a)+'</option>').join('')+'</select></label><button class="soft" id="near">'+(position?'Matikan lokasi':'Salon terdekat')+'</button></div>';
 }
 function catalogSort(){
-  const sorts=[['',position?'Terdekat':'Bawaan'],['rating','Rating tertinggi'],['price','Harga terendah']];
+  const sorts=[['',position?'Terdekat':'Bawaan'],['rating','Rating tertinggi'],['rating-low','Rating terendah'],['price','Harga terendah'],['price-high','Harga tertinggi']];
   return '<label>Urutkan<select id="sort">'+sorts.map(([value,label])=>'<option value="'+value+'" '+(value===search.sort?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
 }
 function home(){
@@ -162,7 +175,7 @@ function salon(id){
   if(!s){buyerScreen('Salon','search','<p class="buyerPanel">Salon tidak ditemukan.</p>');return}
   lastShop=id;
   const tabs=[['services','Layanan'],['reviews','Ulasan'],['info','Info']];
-  buyerScreen('Detail salon','search','<img class="salonCover" src="'+e(shopPhoto(s))+'" alt=""><section class="buyerPanel salonIntro"><p class="muted">'+e(s.category)+' · '+e(s.area)+'</p><h2>'+e(s.name)+'</h2><p>'+ratingLabel(s)+'</p><p>'+mapsLink(s,s.address)+'</p><p>'+todayHours(s.hours)+'</p></section><div class="detailTabs" aria-label="Informasi salon">'+tabs.map(([key,name])=>'<button type="button" data-detail="'+key+'" aria-pressed="false">'+name+'</button>').join('')+'</div><div id="salon-detail"></div>'+(s.services.length?link('booking/'+id,'Booking','btn primary buyerAction'):''),favoriteButton(id));
+  buyerScreen('Detail salon','search','<img class="salonCover" src="'+e(shopPhoto(s))+'" alt=""><section class="buyerPanel salonIntro"><p class="muted">'+e(s.category)+' · '+e(s.area)+'</p><h2>'+e(s.name)+'</h2><p>'+ratingLabel(s)+'</p><p>'+mapsLink(s,s.address)+'</p><p>'+todayHours(s.hours)+'</p>'+salonPhone(s)+'</section><div class="detailTabs" aria-label="Informasi salon">'+tabs.map(([key,name])=>'<button type="button" data-detail="'+key+'" aria-pressed="false">'+name+'</button>').join('')+'</div><div id="salon-detail"></div>'+(s.services.length?link('booking/'+id,'Booking','btn primary buyerAction'):''),favoriteButton(id));
   bindFavorites(app,'salon/'+id);
   const detail=document.querySelector('#salon-detail');
   const buttons=app.querySelectorAll('[data-detail]');

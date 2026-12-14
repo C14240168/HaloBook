@@ -44,6 +44,8 @@ Biarkan terminal berjalan selama aplikasi digunakan. Tekan **Ctrl+C** untuk meng
 
 Pada penggunaan pertama, server mencetak email dan password acak untuk akun mitra contoh. Simpan kredensial itu dari terminal, atau daftar sebagai mitra melalui `/mitra`. Untuk uji booking, buka beranda sebagai pelanggan dan daftar dengan email yang berbeda.
 
+Buka kedua portal dari alamat server yang sama. Di **Booking Masuk → Aktif**, mitra melihat booking yang masih berjalan untuk salonnya, termasuk booking mendatang. **Riwayat** memuat booking dari hari sebelumnya dan pesanan yang selesai, ditolak, atau dibatalkan. Dashboard mitra dan **Pesanan saya** mengambil perubahan pesanan setiap lima detik saat halaman sedang ditampilkan.
+
 Server menambahkan biaya platform **Rp10.000 sekali per booking**. Harga dan durasi layanan disimpan sebagai snapshot pada booking. Booking yang menunggu, menunggu konfirmasi jadwal, atau diterima menahan slot; server memeriksa benturan jadwal saat pelanggan membuat pesanan dan saat mitra mengusulkan waktu baru.
 
 ## Struktur

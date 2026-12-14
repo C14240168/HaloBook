@@ -4,7 +4,7 @@ const mondayFirst=[1,2,3,4,5,6,0];
 const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rp=n=>'Rp'+n.toLocaleString('id-ID'), stamp=n=>new Date(n).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'medium',timeStyle:'short'});
 const formatRating=new Intl.NumberFormat('id-ID',{minimumFractionDigits:1,maximumFractionDigits:1});
-let state, position, lastShop, timer, renderId=0, orderFilter='Semua';
+let state, position, lastShop, timer, stopOrderRefresh, renderId=0, orderFilter='Semua';
 const search={text:'',area:'',sort:''};
 function notice(text){document.querySelector('#notice').textContent=text;clearTimeout(timer);timer=setTimeout(()=>document.querySelector('#notice').textContent='',4500)}
 async function api(path,data){
@@ -122,14 +122,35 @@ function salon(id){
     }catch(ex){if(request===availabilityRequest)notice(ex.message)}
   }
   f.onchange=event=>{if(event.target.name!=='time'){quote();availability()}};quote();availability();let key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-  if(state.user?.role==='customer')bindForm('booking',async b=>{const items=selected();await api('book',{shop:id,ids:items.map(x=>x.id),date:b.date,time:b.time,key,minutes:items.reduce((a,x)=>a+x.minutes,0),total:items.reduce((a,x)=>a+x.price,state.fee)});notice('Booking diajukan. Menunggu konfirmasi salon.');go('orders')});else f.onsubmit=ev=>ev.preventDefault()
+  if(state.user?.role==='customer')bindForm('booking',async b=>{
+    const items=selected();
+    const booking=await api('book',{shop:id,ids:items.map(x=>x.id),date:b.date,time:b.time,key,minutes:items.reduce((a,x)=>a+x.minutes,0),total:items.reduce((a,x)=>a+x.price,state.fee)});
+    orderFilter='Semua';
+    notice('Booking HB-'+booking.id+' diajukan. Menunggu konfirmasi salon.');
+    go('orders');
+  });else f.onsubmit=ev=>ev.preventDefault();
 }
 async function orders(pageId){
-  const rows=await api('orders');if(pageId!==renderId)return;
+  let rows=await api('orders');if(pageId!==renderId)return;
   const statuses=['Semua','Menunggu','Perlu Konfirmasi','Diterima','Ditolak','Dibatalkan','Selesai'];
   app.innerHTML='<div class="row"><h1>Pesanan saya</h1><button id="refresh">Perbarui</button></div><label>Status<select id="status">'+statuses.map(x=>'<option '+(x===orderFilter?'selected':'')+'>'+x+'</option>').join('')+'</select></label><div id="orderlist"></div>';
+  const list=document.querySelector('#orderlist'), refresh=document.querySelector('#refresh');
+  let refreshing=false;
+  function canRefresh(manual){
+    return pageId===renderId&&!list.querySelector('[data-next]:disabled, [data-review] [type=submit]:disabled')&&
+      (manual||(!document.hidden&&!list.querySelector('details.orderReview[open]')));
+  }
+  async function refreshOrders(manual=false){
+    if(refreshing||!canRefresh(manual))return;
+    refreshing=true;
+    if(manual)refresh.disabled=true;
+    try{
+      const updated=await api('orders');
+      if(canRefresh(manual)&&JSON.stringify(rows)!==JSON.stringify(updated)){rows=updated;draw()}
+    }catch(ex){if(manual&&pageId===renderId)notice(ex.message)}
+    finally{refreshing=false;refresh.disabled=false}
+  }
   function draw(){
-    const list=document.querySelector('#orderlist');
     list.innerHTML=rows.filter(b=>orderFilter==='Semua'||orderFilter===b.status).map(b=>{
       let actions='';
       const proposed=b.status==='Perlu Konfirmasi';
@@ -151,7 +172,15 @@ async function orders(pageId){
   }
   function act(b,status,label,cls=''){return '<button class="'+cls+'" data-id="'+b.id+'" data-next="'+status+'">'+label+'</button>'}
   document.querySelector('#status').onchange=ev=>{orderFilter=ev.target.value;draw()};
-  document.querySelector('#refresh').onclick=render;draw();
+  refresh.onclick=()=>refreshOrders(true);
+  draw();
+  const poll=()=>refreshOrders();
+  const interval=setInterval(poll,5000);
+  document.addEventListener('visibilitychange',poll);
+  stopOrderRefresh=()=>{
+    clearInterval(interval);
+    document.removeEventListener('visibilitychange',poll);
+  };
 }
 function orderReview(b){
   if(b.rating)return '<div class="orderReview"><b>Ulasanmu</b> '+stars(b.rating)+(b.review_comment?'<p>'+e(b.review_comment)+'</p>':'')+'</div>';
@@ -160,6 +189,7 @@ function orderReview(b){
     '<label>Ulasan (opsional)<textarea name="comment" maxlength="500" rows="3"></textarea></label><small>Rating, ulasan, dan nama depanmu akan tampil di halaman salon.</small>'+submit('Kirim ulasan')+'</form></details>';
 }
 async function render(){
+  stopOrderRefresh?.();stopOrderRefresh=undefined;
   const id=++renderId;
   const [page,arg]=location.hash.slice(1).split('/');
   if(page==='studio'){location.replace('/mitra');return}

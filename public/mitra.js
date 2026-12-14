@@ -1,9 +1,9 @@
 const rp=n=>"Rp "+n.toLocaleString("id-ID");
 const S={
- screen:"register",tab:"Hari Ini",edit:null,
+ screen:"register",tab:"Aktif",edit:null,
  salon:"Elite Barbershop",
  services:[{n:"Haircut",p:40000,d:30},{n:"Haircut + Hair Wash",p:55000,d:45},{n:"Hair Coloring",p:150000,d:120}],
- bookings:[{id:1,who:"Andi Pratama",svc:"Haircut",jam:"15:00",hari:"today",tgl:"",st:"Baru"},{id:2,who:"Budi Santoso",svc:"Haircut + Hair Wash",jam:"17:00",hari:"today",tgl:"",st:"Diterima"},{id:3,who:"Citra Lestari",svc:"Hair Coloring",jam:"10:00",hari:"next",tgl:"Sab, 6 Des",st:"Baru"},{id:4,who:"Dewi Anggraini",svc:"Haircut",jam:"09:00",hari:"past",tgl:"Kemarin",st:"Selesai"}],
+ bookings:[],
  days:[["Senin","10:00","20:00",1],["Selasa","10:00","20:00",1],["Rabu","10:00","20:00",1],["Kamis","10:00","20:00",1],["Jumat","10:00","21:00",1],["Sabtu","10:00","21:00",1],["Minggu","10:00","20:00",0]],
  dur:60,pv:"2026-12-03",blocks:[{tgl:"2026-12-25",jam:""}],
  profile:{nama:"",email:"",hp:""},kap:2,open:null,rs:null,inc:"Harian",
@@ -13,6 +13,7 @@ const S={
 };
 const PORTAL="seller";
 let merchant=null,merchantUser=null,locationEditor,disposeLocationPicker;
+let bookingTimer, bookingRequest=0, refreshingBookings=false, bookingAction=false;
 async function api(path,data){
  const headers={"X-Halo-Portal":PORTAL};
  const options=data===undefined?{cache:"no-store",headers}:{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(data)};
@@ -29,6 +30,7 @@ const minutesOf=t=>{const [h,m]=t.split(":").map(Number);return h*60+m};
 const timeOf=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
 async function loadMerchant(user=merchantUser){
  merchantUser=user||merchantUser;
+ const request=++bookingRequest;
  const [shop,orders]=await Promise.all([api("merchant"),api("orders")]);
  merchant=shop;
  S.salon=shop.name;
@@ -37,12 +39,34 @@ async function loadMerchant(user=merchantUser){
  S.services=shop.services.map(x=>({id:x.id,n:x.name,p:x.price,d:x.minutes,description:x.description,active:!!x.active,photo:x.photo_url}));
  const mondayFirst=[1,2,3,4,5,6,0];
  S.days=mondayFirst.map((weekday,index)=>{const h=shop.hours[weekday];return[S.days[index][0],h?timeOf(h.opens):"09:00",h?timeOf(h.closes%1440):"21:00",h?1:0]});
- const today=dateJakarta(Date.now());
- S.bookings=orders.map(b=>{
-  const date=dateJakarta(b.start),status=b.status==="Menunggu"?"Baru":b.status==="Perlu Konfirmasi"?"Menunggu Konfirmasi":b.status;
-  return{id:b.id,who:b.customer_name,svc:b.items.map(x=>x.name).join(" + "),items:b.items,jam:timeJakarta(b.start),hari:date===today?"today":date>today?"next":"past",tgl:dateLabel(b.start),st:status,reason:b.reason,start:b.start,end:b.end,subtotal:b.subtotal,fee:b.fee}
- });
+ if(request===bookingRequest)updateBookings(orders);
  S.kap=1;S.blocks=[];S.promos=[];S.reviews=shop.reviews;
+}
+function updateBookings(orders){
+ const now=Date.now(), today=dateJakarta(now);
+ const next=orders.map(b=>{
+  const date=dateJakarta(b.start),status=b.status==="Menunggu"?"Baru":b.status==="Perlu Konfirmasi"?"Menunggu Konfirmasi":b.status;
+  return{id:b.id,who:b.customer_name,svc:b.items.map(x=>x.name).join(" + "),items:b.items,jam:timeJakarta(b.start),hari:date===today?"today":date>today?"next":"past",tgl:dateLabel(b.start),st:status,reason:b.reason,start:b.start,end:b.end,subtotal:b.subtotal,fee:b.fee,canFinish:b.status==="Diterima"&&b.end<=now}
+ });
+ if(JSON.stringify(next)===JSON.stringify(S.bookings))return false;
+ S.bookings=next;
+ return true;
+}
+function viewingBookings(){return merchantUser&&["dash","bookings"].includes(S.screen)}
+async function refreshBookings(button){
+ if(!viewingBookings()||refreshingBookings||bookingAction||S.rs!==null||(!button&&document.hidden))return;
+ const user=merchantUser, request=++bookingRequest;
+ refreshingBookings=true;
+ if(button)button.disabled=true;
+ try{
+  const orders=await api("orders");
+  if(request!==bookingRequest||user!==merchantUser||!viewingBookings()||bookingAction||S.rs!==null)return;
+  if(updateBookings(orders)||button)document.querySelector(".main").innerHTML=view();
+ }catch(error){if(button?.isConnected)toast(error.message)}
+ finally{
+  refreshingBookings=false;
+  if(button)button.disabled=false;
+ }
 }
 async function initialize(){
  try{
@@ -57,7 +81,12 @@ async function initialize(){
  render();
 }
 const titles={dash:"",bookings:"Booking Masuk",services:"Kelola Layanan",edit:"Edit Layanan",sched:"Kelola Jadwal",slots:"Slot &amp; Blokir Jam",profile:"Profil",walkin:"Booking Manual",salon:"Profil Salon",promo:"Promo & Diskon",reviews:"Ulasan & Rating",income:"Pendapatan"};
-function go(s){S.screen=s;render()}
+function go(s){
+ if(s!==S.screen){S.open=null;S.rs=null}
+ S.screen=s;
+ render();
+ if(viewingBookings())refreshBookings();
+}
 function toast(m){const t=document.querySelector(".toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),1600)}
 const back={bookings:"dash",services:"dash",sched:"dash",edit:"services",slots:"sched",profile:"dash",walkin:"bookings",salon:"dash",promo:"dash",reviews:"dash",income:"dash"};
 function view(){
@@ -95,10 +124,11 @@ const LOGO="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANgAAADMCAYAAAARZ21gAA
 const E=x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const fd=d=>new Date(d+"T00:00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"});
 const price=n=>(S.services.find(x=>x.n===n)||{p:0}).p,durOf=n=>(S.services.find(x=>x.n===n)||{d:30}).d;
-const tabOf=b=>b.hari==="past"||["Selesai","Ditolak","Dibatalkan"].includes(b.st)?"Riwayat":b.hari==="today"?"Hari Ini":"Mendatang";
+const finalBooking=b=>["Selesai","Ditolak","Dibatalkan"].includes(b.st);
+const tabOf=b=>b.hari==="past"||finalBooking(b)?"Riwayat":b.hari==="today"?"Hari Ini":"Mendatang";
 const OK=["Diterima","Selesai"],G=id=>document.getElementById(id).value.trim();
 function act(b){
- if(["Selesai","Ditolak","Dibatalkan","Menunggu Konfirmasi"].includes(b.st)||b.st==="Diterima"&&b.end>Date.now())return"";
+ if(finalBooking(b)||b.st==="Menunggu Konfirmasi"||b.st==="Diterima"&&!b.canFinish)return"";
  if(b.st==="Baru"){
   const form=S.rs===b.id?`<div style="width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><label class="mu">Tanggal baru<input id="rd-${b.id}" type="date" min="${dateJakarta(Date.now())}" value="${dateJakarta(b.start)}"></label><label class="mu">Jam baru<input id="rt-${b.id}" type="time" value="${timeJakarta(b.start)}"></label><button class="btn sm" onclick="jadwalUlang(${b.id})">Kirim Usulan</button><button class="btn sm ghost" onclick="S.rs=null;render()">Batal</button></div>`:"";
   return `<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" onclick="setSt(${b.id},'Diterima')">Terima</button><button class="btn sm ghost" onclick="S.rs=${S.rs===b.id?"null":b.id};render()">Atur Ulang</button><button class="btn sm ghost" onclick="setSt(${b.id},'Ditolak')">Tolak</button>${form}</div>`
@@ -108,16 +138,16 @@ function act(b){
 const V2={
 dash(){const today=S.bookings.filter(b=>b.hari==="today"&&OK.includes(b.st)),inc=today.reduce((a,b)=>a+(b.subtotal||price(b.svc)),0),n=today.length,baru=S.bookings.filter(b=>b.st==="Baru").length;
  const M=(i,t,f,x="")=>`<button class="menu" onclick="${f}"><span>${i} ${t}</span><span>${x}›</span></button>`;
-  return `<p class="mu">Selamat datang, ${E(S.profile.nama)}</p><b style="font-size:18px">${E(S.salon)}</b><div class="stats"><div class="stat"><b>📅 ${n}</b><span>Booking Hari Ini</span></div><div class="stat"><b>${rp(inc)}</b><span>Pendapatan Booking</span></div></div>`+M("📋","Booking Masuk","S.tab='Hari Ini';go('bookings')",baru?`<span class="badge">${baru} baru</span> `:"")+M("🕒","Kelola Jadwal","go('sched')")+M("✂️","Kelola Layanan","go('services')")+M("🏪","Profil Salon","go('salon')")+M("★","Ulasan & Rating","go('reviews')")+`<a class="menu" href="/">Lihat halaman pembeli <span aria-hidden="true">›</span></a>`},
+  return `<p class="mu">Selamat datang, ${E(S.profile.nama)}</p><b style="font-size:18px">${E(S.salon)}</b><div class="stats"><div class="stat"><b>📅 ${n}</b><span>Booking Hari Ini</span></div><div class="stat"><b>${rp(inc)}</b><span>Pendapatan Booking</span></div></div>`+M("📋","Booking Masuk","S.tab='Aktif';go('bookings')",baru?`<span class="badge">${baru} baru</span> `:"")+M("🕒","Kelola Jadwal","go('sched')")+M("✂️","Kelola Layanan","go('services')")+M("🏪","Profil Salon","go('salon')")+M("★","Ulasan & Rating","go('reviews')")+`<a class="menu" href="/">Lihat halaman pembeli <span aria-hidden="true">›</span></a>`},
 bookings(){
- const l=S.bookings.filter(b=>tabOf(b)===S.tab);
-  const tabs=`<div class="tabs">${["Hari Ini","Mendatang","Riwayat"].map(t=>`<button class="tab ${t===S.tab?"on":""}" onclick="S.tab='${t}';S.open=null;render()">${t}</button>`).join("")}</div>`;
+  const l=S.bookings.filter(b=>S.tab==="Aktif"?!finalBooking(b):tabOf(b)===S.tab);
+  const tabs=`<div class="tabs">${["Aktif","Hari Ini","Mendatang","Riwayat"].map(t=>`<button class="tab ${t===S.tab?"on":""}" onclick="S.tab='${t}';S.open=null;S.rs=null;render()">${t}</button>`).join("")}</div>`;
  const list=l.length?l.map(b=>{
   const o=S.open===b.id;
-  const detail=o?`<p class="mu" style="margin-top:8px">✂️ ${E(b.svc)} · ${Math.round((b.end-b.start)/60000)} mnt</p><p class="mu">${rp(b.subtotal)} + biaya platform ${rp(b.fee)} = ${rp(b.subtotal+b.fee)}</p><p class="mu">🕒 ${b.jam} · ${b.tgl}</p>`+(b.reason?`<p class="mu">Catatan: ${E(b.reason)}</p>`:"")+act(b):"";
-  return `<div class="card"><button class="menu" style="margin:0;border:0;padding:0;background:none" onclick="S.open=${o?"null":b.id};S.rs=null;render()"><span>👤 <b>${E(b.who)}</b></span><span><span class="badge">${b.st}</span> ${o?"▴":"▾"}</span></button>${detail}</div>`
+   const detail=o?`<p class="mu" style="margin-top:8px">✂️ ${E(b.svc)} · ${Math.round((b.end-b.start)/60000)} mnt</p><p class="mu">${rp(b.subtotal)} + biaya platform ${rp(b.fee)} = ${rp(b.subtotal+b.fee)}</p>`+(b.reason?`<p class="mu">Catatan: ${E(b.reason)}</p>`:"")+act(b):"";
+   return `<div class="card"><button class="menu" style="margin:0;border:0;padding:0;background:none" onclick="S.open=${o?"null":b.id};S.rs=null;render()" aria-expanded="${o}"><span>👤 <b>${E(b.who)}</b></span><span><span class="badge">${b.st}</span> ${o?"▴":"▾"}</span></button><p class="mu">HB-${b.id} · ${b.tgl} · ${b.jam} WIB</p>${detail}</div>`
  }).join(""):`<p class="mu" style="text-align:center;margin-top:40px">Belum ada booking.</p>`;
-  return `<button class="btn sm ghost" onclick="refreshMerchant(this)">Perbarui</button>`+tabs+list
+  return `<button class="btn sm ghost" onclick="refreshBookings(this)" ${S.rs!==null?"disabled":""}>Perbarui</button>`+tabs+list
 },
 walkin(){return `<label>Nama Pelanggan</label><input id="wn" placeholder="Nama pelanggan"><label>Layanan</label><select id="ws">${S.services.map(v=>`<option>${E(v.n)}</option>`).join("")}</select><label>Jam</label><input id="wj" placeholder="mis. 14:30" maxlength="5" inputmode="numeric"><button class="btn" onclick="simpanWalkin()">Simpan Booking</button>`},
 services(){return S.services.map((v,i)=>`<div class="card row"><div><b>${E(v.n)}</b><p class="mu">${rp(v.p)} · ${v.d} mnt · ${v.active===false?"Nonaktif":"Aktif"}</p></div><button class="x" onclick="S.edit=${i};go('edit')" aria-label="Edit">✏️</button></div>`).join("")+`<button class="btn" onclick="S.edit=null;go('edit')">+ Tambah Layanan</button>`},
@@ -137,15 +167,29 @@ income(){const h=S.inc==="Harian",td=S.bookings.filter(b=>b.hari==="today"&&OK.i
 profile(){return `<div class="logo"><span class="h">👤</span><b style="font-size:18px">${E(S.profile.nama||S.salon)}</b><span class="mu">${E(S.profile.email)}</span></div><button class="menu" onclick="go('salon')"><span>🏪 Profil Salon</span><span>›</span></button><button class="menu" onclick="keluar()"><span>↩️ Keluar</span><span>›</span></button>`}
 };
 async function setSt(id,st){let reason="";if(st==="Ditolak"){reason=prompt("Alasan penolakan untuk pelanggan:")||"";if(!reason.trim())return}
- try{await api("status",{id,status:st==="Baru"?"Menunggu":st,reason});await loadMerchant();S.rs=null;if(st==="Ditolak")S.open=null;render();toast("Booking "+st.toLowerCase())}
- catch(error){toast(error.message)}}
+ await saveBookingChange("status",{id,status:st,reason},"Booking "+st.toLowerCase());
+}
 async function jadwalUlang(id){
  const date=document.getElementById("rd-"+id)?.value,time=document.getElementById("rt-"+id)?.value;
  if(!date||!time){toast("Pilih tanggal dan jam baru.");return}
+ await saveBookingChange("reschedule",{id,date,time},"Usulan jadwal dikirim. Menunggu konfirmasi pelanggan.");
+}
+async function saveBookingChange(path,data,message){
+ if(bookingAction)return;
+ bookingAction=true;
+ let saved=false;
  try{
-  await api("reschedule",{id,date,time});
-  await loadMerchant();S.rs=null;render();toast("Usulan jadwal dikirim. Menunggu konfirmasi pelanggan.")
- }catch(error){toast(error.message)}
+  await api(path,data);
+  saved=true;
+  S.rs=null;
+  if(data.status==="Ditolak")S.open=null;
+  const request=++bookingRequest;
+  const orders=await api("orders");
+  if(request===bookingRequest&&merchantUser)updateBookings(orders);
+  if(viewingBookings())document.querySelector(".main").innerHTML=view();
+  toast(message);
+ }catch(error){toast(saved?"Perubahan tersimpan. Daftar pesanan belum berhasil diperbarui.":error.message)}
+ finally{bookingAction=false}
 }
 function simpanWalkin(){const w=G("wn"),j=normJam(G("wj"));if(!w||!j){alert("Isi nama dan jam yang valid (mis. 14:30).");return}
  if(S.bookings.filter(b=>b.hari==="today"&&b.jam===j&&(b.st==="Baru"||b.st==="Diterima")).length>=S.kap){alert("Slot "+j+" sudah penuh (kapasitas "+S.kap+").");return}
@@ -208,6 +252,8 @@ function render(){
   disposeLocationPicker=locationEditor.bindLocationPicker(form);
   form.onsubmit=s==="salon"?simpanSalon:daftar;
  }
+ if(viewingBookings())bookingTimer??=setInterval(()=>refreshBookings(),5000);
+ else{clearInterval(bookingTimer);bookingTimer=undefined}
 }
 async function daftar(event){
  event.preventDefault();
@@ -259,4 +305,5 @@ function blokir(){const t=document.getElementById("bd").value,r=document.getElem
  if(r&&!j){toast("Format jam salah, contoh 13:00");return}
  S.blocks.push({tgl:t,jam:j});S.blocks.sort((a,b)=>a.tgl.localeCompare(b.tgl));render()}
 async function hapus(){const existing=S.services[S.edit];try{await api("service",{id:existing.id,name:existing.n,description:existing.description||"",price:existing.p,minutes:existing.d,active:false});await loadMerchant();go("services")}catch(error){toast(error.message)}}
+document.addEventListener("visibilitychange",()=>refreshBookings());
 initialize();

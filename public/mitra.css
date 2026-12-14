@@ -18,6 +18,7 @@ input,select{width:100%;padding:11px 12px;border:1px solid var(--bd);border-radi
 input:focus,select:focus{outline:2px solid var(--o);border-color:transparent}
 .btn{width:100%;margin-top:18px;padding:13px;border:0;border-radius:10px;background:var(--o);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
 .btn.ghost{background:none;border:1.5px solid var(--o);color:var(--o)}
+.btn:disabled{opacity:.65;cursor:default}
 .btn.sm{width:auto;padding:6px 12px;margin:0;font-size:12px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-top:10px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}

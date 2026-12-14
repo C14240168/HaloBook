@@ -53,7 +53,7 @@ export function bindLocationPicker(form) {
   const locate = picker.querySelector('[data-locate]');
   const clear = picker.querySelector('[data-clear-pin]');
   const {lat, lon} = form.elements;
-  let map, marker, active = true;
+  let map, marker, pendingLocation, active = true;
 
   function point() {
     const latitude = lat.valueAsNumber, longitude = lon.valueAsNumber;
@@ -63,8 +63,9 @@ export function bindLocationPicker(form) {
 
   function updatePin() {
     const coords = point();
-    clear.disabled = !lat.value && !lon.value;
-    status.textContent = coords ? 'Pin dipilih. Simpan formulir untuk memperbarui lokasi.' : 'Google Maps akan mencari alamat yang kamu isi.';
+    clear.disabled = !pendingLocation && !lat.value && !lon.value;
+    status.textContent = pendingLocation ? 'Mencari lokasi perangkat…' :
+      coords ? 'Pin dipilih. Simpan formulir untuk memperbarui lokasi.' : 'Google Maps akan mencari alamat yang kamu isi.';
     if (!map) return;
     if (coords && marker) marker.setLatLng(coords);
     if (coords && !marker) {
@@ -77,7 +78,13 @@ export function bindLocationPicker(form) {
     }
   }
 
+  function finishLocationRequest() {
+    pendingLocation = undefined;
+    locate.disabled = false;
+  }
+
   function setPin({lat: latitude, lng: longitude}) {
+    finishLocationRequest();
     lat.value = latitude.toFixed(6);
     lon.value = longitude.toFixed(6);
     updatePin();
@@ -109,30 +116,35 @@ export function bindLocationPicker(form) {
   };
 
   locate.onclick = () => {
+    if (pendingLocation) return;
     if (!navigator.geolocation) {
       status.textContent = 'Lokasi perangkat tidak tersedia.';
       return;
     }
+    const request = Symbol();
+    pendingLocation = request;
     locate.disabled = true;
-    status.textContent = 'Mencari lokasi perangkat…';
+    updatePin();
     navigator.geolocation.getCurrentPosition(({coords}) => {
-      if (!active) return;
-      locate.disabled = false;
+      if (!active || pendingLocation !== request) return;
       setPin({lat: coords.latitude, lng: coords.longitude});
       map?.setView(point(), 17);
     }, () => {
-      if (!active) return;
-      locate.disabled = false;
+      if (!active || pendingLocation !== request) return;
+      finishLocationRequest();
+      updatePin();
       status.textContent = 'Lokasi perangkat belum tersedia. Kamu bisa memilih pin dari peta.';
     }, {enableHighAccuracy: true, timeout: 10000});
   };
 
   clear.onclick = () => {
+    finishLocationRequest();
     lat.value = '';
     lon.value = '';
     updatePin();
   };
   lat.onchange = lon.onchange = () => {
+    finishLocationRequest();
     updatePin();
     const coords = point();
     if (coords) map?.setView(coords, 17);

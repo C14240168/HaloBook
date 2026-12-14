@@ -122,7 +122,7 @@ bookings(){
 walkin(){return `<label>Nama Pelanggan</label><input id="wn" placeholder="Nama pelanggan"><label>Layanan</label><select id="ws">${S.services.map(v=>`<option>${E(v.n)}</option>`).join("")}</select><label>Jam</label><input id="wj" placeholder="mis. 14:30" maxlength="5" inputmode="numeric"><button class="btn" onclick="simpanWalkin()">Simpan Booking</button>`},
 services(){return S.services.map((v,i)=>`<div class="card row"><div><b>${E(v.n)}</b><p class="mu">${rp(v.p)} · ${v.d} mnt · ${v.active===false?"Nonaktif":"Aktif"}</p></div><button class="x" onclick="S.edit=${i};go('edit')" aria-label="Edit">✏️</button></div>`).join("")+`<button class="btn" onclick="S.edit=null;go('edit')">+ Tambah Layanan</button>`},
 edit(){const v=S.edit!==null?S.services[S.edit]:{n:"",p:"",d:30,description:"",active:true};
-  return `<label>Nama Layanan</label><input id="en" value="${E(v.n)}" placeholder="cth. Creambath"><label>Deskripsi</label><input id="edesc" value="${E(v.description||"")}" maxlength="300">${v.photo?`<img class="mitraPhoto" src="${E(v.photo)}" alt="Foto layanan saat ini">`:""}<label>Foto layanan (JPG, PNG, atau WebP · maks. 2 MB)</label><input id="ephoto" type="file" accept="image/jpeg,image/png,image/webp"><label>Harga</label><input id="ep" type="number" inputmode="numeric" value="${v.p}" placeholder="40000"><label>Durasi (menit)</label><input id="ed" type="number" inputmode="numeric" value="${v.d}" placeholder="30"><label class="serviceActive"><input id="eactive" type="checkbox" ${v.active?"checked":""}> Tampilkan di katalog pembeli</label><button class="btn" onclick="simpanLayanan()">Simpan</button>`},
+  return `<label>Nama Layanan</label><input id="en" value="${E(v.n)}" placeholder="cth. Creambath"><label>Deskripsi</label><input id="edesc" value="${E(v.description||"")}" maxlength="300">${v.photo?`<img class="mitraPhoto" src="${E(v.photo)}" alt="Foto layanan saat ini">`:""}<label>Foto layanan (JPG, PNG, atau WebP · maks. 2 MB)</label><input id="ephoto" type="file" accept="image/jpeg,image/png,image/webp"><label>Harga</label><input id="ep" type="number" inputmode="numeric" value="${v.p}" placeholder="40000"><label>Durasi (menit)</label><input id="ed" type="number" inputmode="numeric" value="${v.d}" placeholder="30"><label class="serviceActive"><input id="eactive" type="checkbox" ${v.active?"checked":""}> Tampilkan di katalog pembeli</label><button class="btn" onclick="simpanLayanan(this)">Simpan</button>`},
  salon(){return `<form id="salon-form"><img class="mitraPhoto" src="${E(S.sl.foto)}" alt="Foto salon"><label>Foto salon (JPG, PNG, atau WebP · maks. 2 MB)<input id="salon-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Nama Salon<input id="sn" value="${E(S.salon)}" required maxlength="80"></label><label>Kategori<select id="sc"><option ${merchant.category==="Salon"?"selected":""}>Salon</option><option ${merchant.category==="Barbershop"?"selected":""}>Barbershop</option></select></label><label>Wilayah / Kecamatan<input id="sar" value="${E(merchant.area)}" required maxlength="100"></label><label>Alamat<input id="sa" value="${E(S.sl.alamat)}" required maxlength="200"></label>${locationEditor.locationPicker(merchant)}<button class="btn" type="submit">Simpan</button></form><a class="buyerLink" href="/#salon/${merchant.id}">Lihat salon di halaman pembeli</a>`},
 promo(){return S.promos.map((p,i)=>`<div class="card row"><div><b>🏷️ ${E(p.n)}</b><p class="mu">Diskon ${p.d}% · s/d ${fd(p.s)}</p></div><button class="x" onclick="S.promos.splice(${i},1);render()" aria-label="Hapus promo">✕</button></div>`).join("")+`<label>Nama Promo</label><input id="pn" placeholder="cth. Diskon Weekend"><label>Diskon (%)</label><input id="pd" type="number" inputmode="numeric" placeholder="30"><label>Berlaku sampai</label><input id="ps" type="date"><button class="btn" onclick="tambahPromo()">+ Tambah Promo</button>`},
  reviews(){
@@ -150,10 +150,27 @@ async function jadwalUlang(id){
 function simpanWalkin(){const w=G("wn"),j=normJam(G("wj"));if(!w||!j){alert("Isi nama dan jam yang valid (mis. 14:30).");return}
  if(S.bookings.filter(b=>b.hari==="today"&&b.jam===j&&(b.st==="Baru"||b.st==="Diterima")).length>=S.kap){alert("Slot "+j+" sudah penuh (kapasitas "+S.kap+").");return}
  S.bookings.push({id:Date.now(),who:w,svc:G("ws"),jam:j,hari:"today",tgl:"",st:"Diterima"});S.tab="Hari Ini";go("bookings");toast("Booking manual ditambahkan")}
-async function simpanLayanan(){const n=G("en"),p=parseInt(G("ep")),d=parseInt(G("ed"));if(!n||!(p>0)||!(d>=5)){alert("Isi nama, harga, dan durasi (menit) yang valid.");return}
- const existing=S.edit===null?null:S.services[S.edit];
- try{const photo=await photoData("ephoto");await api("service",{id:existing?.id,name:n,description:G("edesc"),price:p,minutes:d,active:document.getElementById("eactive").checked,photo});await loadMerchant();go("services")}
- catch(error){toast(error.message)}}
+async function simpanLayanan(button){
+ if(button.disabled)return;
+ const name=G("en"),price=parseInt(G("ep")),minutes=parseInt(G("ed"));
+ if(!name||!(price>0)||!(minutes>=5)){alert("Isi nama, harga, dan durasi (menit) yang valid.");return}
+ const payload={id:S.services[S.edit]?.id,name,price,minutes,description:G("edesc"),active:document.getElementById("eactive").checked};
+ button.disabled=true;
+ button.textContent="Menyimpan…";
+ let saved=false;
+ try{
+  const photo=await photoData("ephoto");
+  await api("service",{...payload,photo});
+  saved=true;
+  await loadMerchant();
+  if(button.isConnected)go("services");
+ }catch(error){
+  if(button.isConnected)toast(saved?"Layanan sudah disimpan. Muat ulang halaman untuk memperbarui daftar.":error.message);
+ }finally{
+  button.disabled=saved;
+  button.textContent=saved?"Tersimpan":"Simpan";
+ }
+}
 async function photoData(id){const f=document.getElementById(id).files[0];if(!f)return undefined;if(f.size>2*1024*1024)throw new Error("Foto maksimal 2 MB.");return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(new Error("Foto gagal dibaca."));reader.readAsDataURL(f)})}
 function formCoordinates(form){
  const {lat,lon}=form.elements;
